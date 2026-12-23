@@ -31,15 +31,19 @@ case $1 in
     ip link del wgt 2>/dev/null
     ip link add wgt type wireguard || exit 2
     wg set wgt private-key "$DIR/wg-client.key" ${4:+listen-port $4} \
-      peer "$(cat "$DIR/wg-server.pub")" endpoint "$2:$3" allowed-ips 10.12.0.1/32 persistent-keepalive 1
+      peer "$(cat "$DIR/wg-server.pub")" endpoint "$2:$3" allowed-ips 10.12.0.1/32 persistent-keepalive 1 || { ip link del wgt; exit 2; }
     ip addr add 10.12.0.2/24 dev wgt; ip link set wgt up
+    wg show wgt latest-handshakes | grep -q . || { ip link del wgt; exit 2; }
     # Connected = a completed handshake (either side may start it); traffic
     # starts one, and ping isn't on every image, so send a few packets by hand.
     ok=1; for _ in $(seq 1 25); do
       echo x > /dev/udp/10.12.0.1/9 2>/dev/null
-      [ "$(wg show wgt latest-handshakes | awk '{print $2}')" != 0 ] && { ok=0; break; }
+      hs=$(wg show wgt latest-handshakes | awk '{print $2}')
+      [[ $hs =~ ^[0-9]+$ ]] && [ "$hs" -gt 0 ] && { ok=0; break; }
       sleep 1
     done
+    # (for the test log: what the handshake looked like)
+    { echo "wg $2:$3 from ${4:-any}: $([ $ok = 0 ] && echo connected || echo blocked)"; wg show wgt | sed 's/^/  /'; } >&2
     ip link del wgt; exit $ok ;;
 esac
 exit 2
