@@ -1,11 +1,69 @@
 #!/bin/bash
 # tsfw-company-vpn-refresh: looks up the company VPN servers named at the first
 # install (/etc/tsfw-kit/company-vpn.json) through dns-guard, and loads their
-# addresses into egress-guard's allowance. Run at boot, every 10 minutes and
-# whenever egress-guard (re)starts. Only those hosts, ports and protocols.
+# addresses into egress-guard's allowance. Run at boot, every 10 minutes,
+# whenever egress-guard (re)starts and when a VPN comes up or goes down
+# (NetworkManager's dispatcher). Only those hosts, ports and protocols.
+#
+# With internal domains: also the DNS server a company VPN pushes while it's
+# connected (an OpenVPN connection in NetworkManager, which egress-guard lets
+# reach only the named servers), for those domains only, asked by dns-guard alone.
 set -uo pipefail
 J=/etc/tsfw-kit/company-vpn.json OUT=/etc/tsfw-kit/company-vpn-ips.nft
+SERVERS=/run/tsfw-kit/company-dns-servers
+
+# pushed_dns: the company DNS addresses (given, and pushed by a connected
+# company VPN) into egress-guard's sets, and dnsmasq lines for the pushed ones.
+pushed_dns() {
+  local out
+  out=$(python3 -I - "$J" <<'PY'
+import ipaddress, json, shutil, subprocess, sys
+c = json.load(open(sys.argv[1]))
+if not c.get("domains"):
+    sys.exit(0)
+def nm(*a):
+    try:
+        return subprocess.run(["nmcli", *a], capture_output=True, text=True, timeout=10).stdout
+    except (OSError, subprocess.TimeoutExpired):
+        return ""
+pushed = []
+if shutil.which("nmcli"):
+    for line in nm("-t", "-f", "UUID,TYPE", "connection", "show", "--active").splitlines():
+        uuid, _, typ = line.partition(":")
+        if typ != "vpn" or "openvpn" not in nm("-g", "vpn.service-type", "connection", "show", uuid):
+            continue
+        for w in nm("-g", "IP4.DNS,IP6.DNS", "connection", "show", uuid).replace("|", " ").split():
+            try:
+                a = ipaddress.ip_address(w)
+            except ValueError:
+                continue
+            # The company's internal DNS: a private address, inside its network.
+            if a.is_private and not (a.is_loopback or a.is_link_local or a.is_unspecified):
+                pushed.append(str(a))
+pushed = sorted(set(pushed))
+given = c.get("dns", [])
+for fam in ("4", "6"):
+    el = sorted({a for a in given + pushed if ipaddress.ip_address(a).version == int(fam)})
+    print(f"NFT flush set inet egress_guard company_dns{fam}")
+    if el:
+        print(f"NFT add element inet egress_guard company_dns{fam} {{ {', '.join(el)} }}")
+for d in c["domains"]:
+    for a in pushed:
+        print(f"DNS server=/{d}/{a}")
+PY
+) || return 0
+  [ -n "$out" ] || return 0
+  sed -n 's/^NFT //p' <<<"$out" | nft -f - 2>/dev/null || echo "couldn't update the company DNS addresses"
+  mkdir -p /run/tsfw-kit
+  local new; new=$(sed -n 's/^DNS //p' <<<"$out")
+  if [ "$new" != "$(cat "$SERVERS" 2>/dev/null)" ]; then
+    printf '%s\n' "$new" | sed '/^$/d' > "$SERVERS"
+    systemctl kill -s USR1 dns-guard-upstream 2>/dev/null || true
+    echo "company DNS pushed by the VPN: $(sed 's/^server=//' "$SERVERS" | paste -sd ' ' -)"
+  fi
+}
 [ -f "$J" ] || exit 0
+pushed_dns
 # Made next to the result: the confined nft (SELinux) may read etc_t, not tmp_t.
 tmp=$(mktemp /etc/tsfw-kit/.company-vpn-ips.XXXXXX); trap 'rm -f "$tmp"' EXIT
 python3 -I - "$J" > "$tmp" <<'PY' || { echo "no addresses for the company VPN servers (offline?); keeping the last ones"; exit 1; }

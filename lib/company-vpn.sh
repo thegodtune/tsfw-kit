@@ -2,12 +2,14 @@
 # The company VPN allowance (--company-vpn), for company-issued machines only.
 #
 # VPNs stay blocked. The one exception: OpenVPN to the servers the company's
-# admin names, given at the FIRST install and never added later (a re-run
-# keeps it or, with --remove-company-vpn, takes it away; it can't add or
-# change it). Traffic through the tunnel stays filtered: DNS still goes through
-# dns-guard, the DNS the VPN pushes is ignored, and the company's own DNS
-# server answers only the internal domains the admin names, asked by dns-guard
-# alone (no other program can reach it on port 53).
+# admin names, given at the FIRST install. A re-run keeps it or, with
+# --remove-company-vpn, takes it away; it can't add or change it. Only the
+# company can, later, with an update signed by the key given at the first
+# install (--company-key; company_vpn_update). Traffic through the tunnel
+# stays filtered: DNS still goes through dns-guard to Families, and the
+# company's DNS server (given, or the one the company's VPN pushes) answers
+# only the internal domains the admin names, asked by dns-guard alone (no
+# other program can reach it on port 53).
 #
 # Machines without it get no file of it at all: egress-guard.nft and dns-guard's
 # dnsmasq.conf stay byte-for-byte the same, and the allowance lives in
@@ -22,6 +24,8 @@ CV_EGRESS_DROPIN=/etc/systemd/system/egress-guard.service.d/company-vpn.conf
 CV_DNS_DROPIN=/etc/systemd/system/dns-guard.service.d/company-vpn.conf
 CV_UNITS="tsfw-company-vpn.service tsfw-company-vpn.timer"
 CV_REFRESH=/usr/local/sbin/tsfw-company-vpn-refresh
+CV_KEY="$GK_ETC/company-key.pem"
+CV_DISPATCHER=/etc/NetworkManager/dispatcher.d/90-tsfw-company-vpn
 
 # first_install: true only on a machine no version of this kit has touched.
 first_install() {
@@ -67,15 +71,34 @@ _cv_host() { [[ $1 =~ ^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{0,6
 # before anything is changed, and turn them into GK_CV_JSON. Exits on any
 # problem: nothing is half-allowed.
 company_vpn_parse() {
-  [ -n "${GK_CV_SERVERS:-}${GK_CV_DNS:-}${GK_CV_DOMAINS:-}" ] || return 0
-  local bad=0 s host port proto d
-  _cv_err() { echo "--company-vpn: $*"; bad=1; }
-  [ -n "${GK_CV_SERVERS:-}" ] || _cv_err "--company-dns and --company-domains need --company-vpn"
+  [ -n "${GK_CV_SERVERS:-}${GK_CV_DNS:-}${GK_CV_DOMAINS:-}${GK_CV_KEYFILE:-}" ] || return 0
+  [ -n "${GK_CV_SERVERS:-}" ] || { echo "--company-dns, --company-domains and --company-key need --company-vpn. Nothing was changed."; exit 1; }
   if ! first_install; then
     echo "--company-vpn can only be given at the first install on a machine; this one already has"
     echo "tsfw-kit (or guard-kit). A re-run can't add a VPN. Nothing was changed."
+    echo "(The company can change an allowance it set up with --company-key: --company-update.)"
     exit 1
   fi
+  GK_CV_KEY_PEM=""
+  if [ -n "${GK_CV_KEYFILE:-}" ]; then
+    _cv_key_ok "$GK_CV_KEYFILE" || { echo "--company-key: $GK_CV_KEYFILE isn't an Ed25519 public key (PEM). Nothing was changed."; exit 1; }
+    GK_CV_KEY_PEM=$(cat "$GK_CV_KEYFILE")
+  fi
+  export GK_CV_KEY_PEM
+  _cv_validate 0 || { echo "Nothing was changed."; exit 1; }
+}
+
+# _cv_key_ok FILE: an Ed25519 public key in PEM.
+_cv_key_ok() {
+  have openssl && [ -r "$1" ] && openssl pkey -pubin -in "$1" -noout -text 2>/dev/null | grep -q '^ED25519 Public-Key'
+}
+
+# _cv_validate SERIAL: check GK_CV_SERVERS, GK_CV_DNS and GK_CV_DOMAINS (the
+# same rules at the first install and in a signed update) and turn them into
+# GK_CV_JSON. Returns 1, having said why, on any problem.
+_cv_validate() {
+  local bad=0 s host port proto d serial=$1
+  _cv_err() { echo "--company-vpn: $*"; bad=1; }
   local servers=() domains=() dnss=()
   IFS=, read -ra servers <<<"${GK_CV_SERVERS// /}"
   IFS=, read -ra dnss <<<"${GK_CV_DNS// /}"
@@ -92,7 +115,7 @@ company_vpn_parse() {
       _cv_err "$s: expected HOST:PORT/udp or HOST:PORT/tcp"
     fi
   done
-  [ ${#domains[@]} -eq 0 ] || [ ${#dnss[@]} -gt 0 ] || _cv_err "--company-domains needs --company-dns (the company's DNS server, reached through the VPN)"
+  # (--company-domains alone: the DNS server the company's VPN pushes is used for them.)
   [ ${#dnss[@]} -eq 0 ] || [ ${#domains[@]} -gt 0 ] || _cv_err "--company-dns needs --company-domains (only those names are asked there)"
   [ ${#dnss[@]} -le 2 ] || _cv_err "at most 2 DNS servers"
   for d in "${dnss[@]}"; do _cv_ip "$d" || _cv_err "$d: --company-dns takes IP addresses"; done
@@ -101,7 +124,7 @@ company_vpn_parse() {
     _cv_host "$d" || _cv_err "$d: an internal domain must have at least two labels (corp.example.com, not com)"
     _cv_host "$d" && _cv_blocked "$d" && _cv_err "$d is on a block list: it can't be sent to the company's DNS"
   done
-  [ $bad = 0 ] || { echo "Nothing was changed."; exit 1; }
+  [ $bad = 0 ] || return 1
   # Every value is checked above (hostnames, numbers, addresses): safe in JSON as is.
   local js=() jd=() jm=() sum=()
   for s in "${servers[@]}"; do
@@ -111,10 +134,13 @@ company_vpn_parse() {
   done
   for d in "${dnss[@]}"; do jd+=("\"${d,,}\""); done
   local dm=(); for d in "${domains[@]}"; do d=${d,,}; dm+=("${d#.}"); jm+=("\"${d#.}\""); done
-  GK_CV_JSON=$(printf '{"servers": [%s], "dns": [%s], "domains": [%s]}' \
-    "$(IFS=,; echo "${js[*]}" | sed 's/},{/}, {/g')" "$(IFS=,; echo "${jd[*]}" | sed 's/","/", "/g')" "$(IFS=,; echo "${jm[*]}" | sed 's/","/", "/g')")
+  GK_CV_JSON=$(printf '{"servers": [%s], "dns": [%s], "domains": [%s]%s}' \
+    "$(IFS=,; echo "${js[*]}" | sed 's/},{/}, {/g')" "$(IFS=,; echo "${jd[*]}" | sed 's/","/", "/g')" "$(IFS=,; echo "${jm[*]}" | sed 's/","/", "/g')" \
+    "$( [ -n "${GK_CV_KEY_PEM:-}" ] || [ "$serial" != 0 ] && echo ", \"serial\": $serial")")
   GK_CV_SUMMARY=$(printf '%s, ' "${sum[@]}" | sed 's/, $//')
-  GK_CV_SUMMARY_DNS=$( [ ${#dm[@]} -eq 0 ] || echo "$(printf '%s, ' "${dm[@]}" | sed 's/, $//') go to the company DNS ($(IFS=,; echo "${dnss[*],,}" | sed 's/,/, /g'))")
+  local via="the DNS server the company's VPN pushes"
+  [ ${#dnss[@]} -eq 0 ] || via="$(IFS=,; echo "${dnss[*],,}" | sed 's/,/, /g'), or the one the company's VPN pushes"
+  GK_CV_SUMMARY_DNS=$( [ ${#dm[@]} -eq 0 ] || echo "$(printf '%s, ' "${dm[@]}" | sed 's/, $//') go to the company DNS ($via)")
   export GK_CV_JSON
 }
 
@@ -123,17 +149,24 @@ company_vpn_summary() {
   [ -n "${GK_CV_JSON:-}" ] || return 0
   echo "  - Company VPN (OpenVPN) allowed to: $GK_CV_SUMMARY. Only these servers."
   echo "    DNS stays filtered${GK_CV_SUMMARY_DNS:+; $GK_CV_SUMMARY_DNS}."
-  echo "    Given only now, at the first install: it can never be added or widened later."
+  if [ -n "${GK_CV_KEY_PEM:-}" ]; then
+    echo "    Given only now, at the first install. Later only the company can change it, with"
+    echo "    updates signed by its key (--company-key); nobody at this machine can widen it."
+  else
+    echo "    Given only now, at the first install: it can never be added or widened later."
+  fi
 }
 
 _cv_remove() {
   local f
   systemctl disable --now $CV_UNITS >/dev/null 2>&1 || true
-  for f in "$CV_JSON" "$CV_NFT" "$CV_IPS" "$CV_DNSMASQ" "$CV_EGRESS_DROPIN" "$CV_DNS_DROPIN" \
+  for f in "$CV_JSON" "$CV_NFT" "$CV_IPS" "$CV_DNSMASQ" "$CV_EGRESS_DROPIN" "$CV_DNS_DROPIN" "$CV_KEY" "$CV_DISPATCHER" \
            /etc/systemd/system/tsfw-company-vpn.service /etc/systemd/system/tsfw-company-vpn.timer "$CV_REFRESH"; do
     [ -e "$f" ] && { unlock "$f"; rm -f "$f"; }
   done
+  rm -f /run/tsfw-kit/company-dns-servers
   rmdir /etc/systemd/system/egress-guard.service.d /etc/systemd/system/dns-guard.service.d 2>/dev/null || true
+  systemctl kill -s USR1 dns-guard-upstream 2>/dev/null || true
   systemctl daemon-reload
   systemctl restart egress-guard 2>/dev/null || true
   active dns-guard && systemctl restart dns-guard
@@ -148,10 +181,11 @@ mod_company_vpn() {
   fi
   if [ -n "${GK_CV_JSON:-}" ]; then
     printf '%s\n' "$GK_CV_JSON" | write "$CV_JSON"
+    [ -z "${GK_CV_KEY_PEM:-}" ] || printf '%s\n' "$GK_CV_KEY_PEM" | write "$CV_KEY"
   elif [ ! -f "$CV_JSON" ]; then
     # No allowance was given at the first install: none may exist. Anything
     # left by hand (a drop-in, an add-on ruleset) is removed.
-    if [ -e "$CV_EGRESS_DROPIN" ] || [ -e "$CV_DNS_DROPIN" ] || [ -e "$CV_NFT" ] || [ -e "$CV_DNSMASQ" ]; then
+    if [ -e "$CV_EGRESS_DROPIN" ] || [ -e "$CV_DNS_DROPIN" ] || [ -e "$CV_NFT" ] || [ -e "$CV_DNSMASQ" ] || [ -e "$CV_KEY" ] || [ -e "$CV_DISPATCHER" ]; then
       warn "found a company VPN allowance that wasn't given at the first install; removed it"
       _cv_remove
     fi
@@ -185,9 +219,15 @@ for fam, t in (("4", "ipv4_addr"), ("6", "ipv6_addr")):
     print(f"add set inet egress_guard company_vpn{fam} {{ type {t} . inet_proto . inet_service; }}")
 for fam, ip in (("4", "ip"), ("6", "ip6")):
     print(f'insert rule inet egress_guard out {ip} daddr . meta l4proto . th dport @company_vpn{fam} accept comment "tsfw-kit company VPN: named servers"')
-for d in c["dns"]:
-    ip = "ip" if ipaddress.ip_address(d).version == 4 else "ip6"
-    print(f'insert rule inet egress_guard out meta skuid {uid} {ip} daddr {d} meta l4proto {{ tcp, udp }} th dport 53 accept comment "tsfw-kit company VPN: internal names, dns-guard only"')
+# The company's DNS: the addresses given, and the one its VPN pushes while
+# connected (added and removed by the refresher). Only dns-guard may ask it.
+if c["domains"]:
+    for fam, t, ip in (("4", "ipv4_addr", "ip"), ("6", "ipv6_addr", "ip6")):
+        given = [d for d in c["dns"] if ipaddress.ip_address(d).version == int(fam)]
+        print(f"add set inet egress_guard company_dns{fam} {{ type {t}; }}")
+        if given:
+            print(f"add element inet egress_guard company_dns{fam} {{ {', '.join(given)} }}")
+        print(f'insert rule inet egress_guard out meta skuid {uid} {ip} daddr @company_dns{fam} meta l4proto {{ tcp, udp }} th dport 53 accept comment "tsfw-kit company VPN: internal names, dns-guard only"')
 PY
   [ -f "$CV_IPS" ] || : | write "$CV_IPS"
   write "$CV_EGRESS_DROPIN" <<EOF
@@ -220,6 +260,12 @@ PY
     [ -e "$CV_DNS_DROPIN" ] && { unlock "$CV_DNS_DROPIN" "$CV_DNSMASQ"; rm -f "$CV_DNS_DROPIN" "$CV_DNSMASQ"; }
   fi
 
+  # NetworkManager tells the refresher when a VPN comes up or goes down (the
+  # DNS server it pushes, for the internal domains).
+  if [ -d /etc/NetworkManager ]; then
+    install -d -m 755 /etc/NetworkManager/dispatcher.d
+    put "$c/90-tsfw-company-vpn" "$CV_DISPATCHER" 755
+  fi
   put "$c/tsfw-company-vpn-refresh" "$CV_REFRESH" 755
   put "$c/tsfw-company-vpn.service" /etc/systemd/system/tsfw-company-vpn.service
   put "$c/tsfw-company-vpn.timer" /etc/systemd/system/tsfw-company-vpn.timer
@@ -230,4 +276,57 @@ PY
   "$CV_REFRESH" || warn "couldn't look up the VPN servers yet (offline?); retried every 10 minutes"
   config_set company_vpn true
   say "  allowed: $(python3 -Ic 'import json,sys; print(", ".join("%s:%s/%s" % (s["host"], s["port"], s["proto"]) for s in json.load(open(sys.argv[1]))["servers"]))' "$CV_JSON")"
+}
+
+# --- signed updates from the company (--company-update FILE) -------------------
+# FILE is JSON written by the company's IT, FILE.sig its Ed25519 signature
+# with the key whose public half was given at the first install:
+#   {"tsfw-kit-company-vpn": 1, "serial": 2,
+#    "servers": ["vpn.example.com:1194/udp"], "dns": ["10.0.0.53"],
+#    "domains": ["corp.example.com"], "new_key": "-----BEGIN PUBLIC KEY-----..."}
+# The same rules as at the first install apply (block lists, ports, names);
+# the serial must be higher than the last one applied, so an old update can't
+# be replayed. tools/company-vpn-sign.sh makes the key and signs updates.
+company_vpn_update() {
+  local f=$1 tmp
+  [ -f "$CV_JSON" ] && [ -f "$CV_KEY" ] || {
+    echo "This machine has no company signing key (--company-key at the first install): updates can't be applied. Nothing was changed."; return 1; }
+  [ -r "$f" ] && [ -r "$f.sig" ] || { echo "--company-update: need $f and its signature $f.sig. Nothing was changed."; return 1; }
+  have openssl || { echo "openssl is missing: can't check the signature. Nothing was changed."; return 1; }
+  if ! openssl pkeyutl -verify -pubin -inkey "$CV_KEY" -rawin -in "$f" -sigfile "$f.sig" >/dev/null 2>&1; then
+    echo "--company-update: the signature doesn't match the company's key. Nothing was changed."; return 1
+  fi
+  tmp=$(python3 -I - "$f" "$CV_JSON" <<'PY'
+import json, sys
+try:
+    u = json.load(open(sys.argv[1]))
+    cur = json.load(open(sys.argv[2]))
+    assert u.get("tsfw-kit-company-vpn") == 1, "not a tsfw-kit company VPN update"
+    serial = u["serial"]
+    assert isinstance(serial, int) and serial > cur.get("serial", 0), f"serial {serial} isn't newer than {cur.get('serial', 0)}: an old update"
+    for k in ("servers", "dns", "domains"):
+        assert isinstance(u.get(k, []), list) and all(isinstance(x, str) and x and "," not in x and "\n" not in x for x in u.get(k, [])), f"bad {k}"
+    assert u["servers"], "no servers"
+    nk = u.get("new_key", "")
+    assert isinstance(nk, str)
+except (OSError, ValueError, KeyError, AssertionError) as e:
+    print(f"ERR {e}"); sys.exit(0)
+print(serial)
+print(",".join(u["servers"])); print(",".join(u.get("dns", []))); print(",".join(u.get("domains", [])))
+print(nk.replace("\n", "\\n"))
+PY
+)
+  if [[ $tmp == ERR* ]] || [ -z "$tmp" ]; then echo "--company-update: ${tmp#ERR }. Nothing was changed."; return 1; fi
+  local serial nk
+  { read -r serial; read -r GK_CV_SERVERS; read -r GK_CV_DNS; read -r GK_CV_DOMAINS; read -r nk; } <<<"$tmp"
+  GK_CV_KEY_PEM=""
+  if [ -n "$nk" ]; then
+    local kf; kf=$(mktemp); printf '%b\n' "$nk" > "$kf"
+    _cv_key_ok "$kf" || { rm -f "$kf"; echo "--company-update: new_key isn't an Ed25519 public key. Nothing was changed."; return 1; }
+    GK_CV_KEY_PEM=$(cat "$kf"); rm -f "$kf"
+  fi
+  export GK_CV_SERVERS GK_CV_DNS GK_CV_DOMAINS GK_CV_KEY_PEM
+  _cv_validate "$serial" || { echo "Nothing was changed."; return 1; }
+  say "company VPN update $serial (signed by the company): $GK_CV_SUMMARY${GK_CV_SUMMARY_DNS:+; $GK_CV_SUMMARY_DNS}"
+  mod_company_vpn
 }

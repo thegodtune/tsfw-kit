@@ -164,13 +164,26 @@ is one narrow exception, for OpenVPN to the company's own servers:
 
 ```bash
 sudo ./install.sh --company-vpn vpn.example.com:1194/udp \
-  --company-dns 10.0.0.53 --company-domains corp.example.com
+  --company-domains corp.example.com --company-key company.pub
 ```
 
 - **Only at the first install.** The company's IT gives it when setting the
   machine up. A later re-run can't add it, add a server or change one: it keeps
   the allowance as given, or takes it away with `--remove-company-vpn`. A
   re-run also removes any allowance that wasn't given at the first install.
+- **The company can change it later; nobody else can.** With `--company-key`
+  (the public half of an Ed25519 key the company keeps), IT can send an update
+  signed with that key: new servers, ports, internal domains or DNS servers,
+  even a new key. On each machine:
+  `sudo /opt/tsfw-kit/install.sh --company-update update.json` (with
+  `update.json.sig` next to it). Unsigned, tampered, wrongly signed or older
+  updates are refused, and a signed update still can't name a VPN service,
+  a proxy or a DNS port. `tools/company-vpn-sign.sh` makes the key and signs
+  updates.
+- **The company's DNS follows its VPN.** The internal domains go to the DNS
+  server the company's VPN pushes while it's connected, so a change on the
+  company's side needs nothing on the laptops. `--company-dns` gives fixed
+  addresses instead (for OpenVPN run outside NetworkManager).
 - **Only the named servers**, by hostname, on the named port and protocol.
   A server on the kit's block lists (VPN services, proxies) is refused, and the
   names are looked up through dns-guard.
@@ -179,11 +192,14 @@ sudo ./install.sh --company-vpn vpn.example.com:1194/udp \
   change the answers even in a full tunnel; the DNS server the VPN pushes is
   ignored.
   The company's DNS answers only `--company-domains`, and only dns-guard can
-  ask it: no browser or other program can reach it on port 53.
+  ask it: no browser or other program can reach it on port 53. Only a
+  private address pushed by an OpenVPN connection (which can only reach the
+  named servers) is taken up.
 - **Checked.** tsfw-kit-check reports any accept rule in egress-guard that
   isn't this allowance, and the VM tests run a real OpenVPN server and try
   the ways around it (an unnamed server, another protocol, asking the
-  company's DNS directly, re-running the installer to add a server).
+  company's DNS directly, re-running the installer to add a server, unsigned,
+  tampered, wrongly signed and replayed updates).
 
 What it can't cover: the company's own network. A web proxy or other service
 there that relays traffic to the internet, reached through the tunnel, isn't

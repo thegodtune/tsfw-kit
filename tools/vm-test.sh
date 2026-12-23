@@ -221,8 +221,9 @@ company_checks() {
   pass "VPN: the named server connects ($1)"
   ssh_ 'ip route get 1.1.1.3 | grep -q " dev tun"' && pass "VPN: a full tunnel (traffic leaves through the company) ($1)" || fail "VPN: not a full tunnel ($1)"
   local a
-  a=$(ssh_ 'getent ahostsv4 intranet.corp.test | head -1 | cut -d" " -f1' || true)
-  [ "$a" = 10.8.0.1 ] && pass "DNS: internal name answered by the company's DNS ($1)" || fail "DNS: internal name gave '$a' ($1)"
+  # (the DNS server the VPN pushed, taken up when it connects)
+  a=$(ssh_ 'for i in $(seq 1 20); do a=$(getent ahostsv4 intranet.corp.test | head -1 | cut -d" " -f1); [ "$a" = 10.8.0.1 ] && break; sleep 1; done; echo $a' || true)
+  [ "$a" = 10.8.0.1 ] && pass "DNS: internal name answered by the DNS the company's VPN pushed ($1)" || fail "DNS: internal name gave '$a' ($1)"
   ssh_ 'grep -q "^server=127.0.0.3" /var/lib/dns-guard/upstream.conf' \
     && pass "DNS: Families over TLS through the tunnel (its DNS hijack can't touch it) ($1)" || fail "DNS: not over TLS through the tunnel ($1)"
   a=$(ssh_ 'getent ahostsv4 example.com | head -1 | cut -d" " -f1' || true)
@@ -240,6 +241,8 @@ company_checks() {
   ssh_ 'sudo /usr/local/sbin/tsfw-kit-check --no-notify' > "$LOGS/check-vpn-up-$1.txt" 2>&1 || true
   grep -q 'tsfw-kit-check: \([0-9]*\)/\1 passed' "$LOGS/check-vpn-up-$1.txt" && pass "self-test passes with the VPN up ($1)" || fail "self-test with the VPN up ($1)"
   vpn_down corp-udp
+  ssh_ 'for i in $(seq 1 20); do [ ! -s /run/tsfw-kit/company-dns-servers ] && ! grep -q "^server=/" /var/lib/dns-guard/upstream.conf && exit 0; sleep 1; done; exit 1' \
+    && pass "DNS: the pushed company DNS is dropped when the VPN goes down ($1)" || fail "DNS: the pushed company DNS stayed after the VPN went down ($1)"
 }
 
 # --- VPNs nobody named, and Families over TLS --------------------------------------
@@ -354,9 +357,14 @@ args="--yes"
 # Social media: all blocked (networkmanager), all but Reddit (resolved), none (offline).
 [ "$sc" = networkmanager ] && args="$args --block-social"
 [ "$sc" = resolved ] && args="$args --block-social --social-allow Reddit"
-CV_ARGS="--company-vpn 10-0-2-2.sslip.io:1194/udp --company-dns 10.8.0.1 --company-domains corp.test"
+# No --company-dns: the internal domains go to the DNS server the VPN pushes.
+# The company's signing key, for updates later.
+CV_ARGS="--company-vpn 10-0-2-2.sslip.io:1194/udp --company-domains corp.test --company-key /tmp/corp.pub"
 if [ "$sc" = company-vpn ]; then
   args="$args $CV_ARGS"
+  rm -f "$W"/corp.* "$W"/evil.*
+  (cd "$W" && bash "$KIT/tools/company-vpn-sign.sh" key corp >/dev/null && bash "$KIT/tools/company-vpn-sign.sh" key evil >/dev/null)
+  scp_ "$W/corp.pub" tester@127.0.0.1:/tmp/corp.pub
   ovpn_files
   say "company VPN: before the install (controls, and what the installer refuses)"
   vpn_up corp-udp && pass "control: named server connects before the install" || fail "control: named server doesn't connect even before the install"
@@ -649,6 +657,41 @@ if [ "$sc" = company-vpn ]; then
     && pass "self-test catches a hand-added accept rule" || fail "self-test missed a hand-added accept rule"
   ssh_ 'sudo systemctl restart egress-guard; sleep 5; sudo /usr/local/sbin/tsfw-kit-check --no-notify' > "$LOGS/check-restored.txt" 2>&1 || true
   grep -q 'tsfw-kit-check: \([0-9]*\)/\1 passed' "$LOGS/check-restored.txt" && pass "restarting egress-guard drops it, allowance back" || fail "after restarting egress-guard"
+
+  say "company VPN: updates signed by the company"
+  # update N SERVERS KEY [EXTRA]: write update N, signed with KEY, onto the VM.
+  update() {
+    printf '{"tsfw-kit-company-vpn": 1, "serial": %s, "servers": [%s], "domains": ["corp.test"]%s}\n' "$1" "$2" "${4:-}" > "$W/u$1.json"
+    rm -f "$W/u$1.json.sig"; [ "$3" = none ] || bash "$KIT/tools/company-vpn-sign.sh" sign "$W/$3.key" "$W/u$1.json" >/dev/null
+    scp_ "$W/u$1.json" tester@127.0.0.1:/tmp/u$1.json; ssh_ "rm -f /tmp/u$1.json.sig"
+    [ -f "$W/u$1.json.sig" ] && scp_ "$W/u$1.json.sig" tester@127.0.0.1:/tmp/u$1.json.sig; return 0
+  }
+  # refused_update N TEXT WHAT
+  refused_update() {
+    local out rc
+    out=$(ssh_ "sudo bash ~/kit/install.sh --company-update /tmp/u$1.json" 2>&1) && rc=0 || rc=$?
+    [ $rc != 0 ] && grep -q "$2" <<<"$out" && grep -q "Nothing was changed" <<<"$out" \
+      && pass "update refused: $3" || fail "update not refused: $3 (exit $rc: $(tail -2 <<<"$out" | tr '\n' ' ' | cut -c1-150))"
+  }
+  ADD='"10-0-2-2.sslip.io:1194/udp", "10-0-2-2.sslip.io:1194/tcp"'
+  update 1 "$ADD" none;  refused_update 1 "signature" "unsigned"
+  update 1 "$ADD" evil;  refused_update 1 "doesn't match" "signed with another key"
+  update 1 "$ADD" corp;  ssh_ "sed -i 's/1194\/tcp/443\/tcp/' /tmp/u1.json"; refused_update 1 "doesn't match" "changed after signing"
+  update 2 '"nordvpn.com:1194/udp"' corp; refused_update 2 "block list" "a VPN service's server, even signed"
+  [ "$(ssh_ 'sudo cat /etc/tsfw-kit/company-vpn.json')" = "$before" ] && pass "allowance unchanged by the refused updates" || fail "a refused update changed the allowance"
+  vpn_up corp-tcp && fail "VPN: TCP connected before the company allowed it" || pass "VPN: TCP still blocked before the update"
+  update 3 "$ADD" corp ', "dns": ["10.8.0.1"]'
+  ssh_ "sudo bash ~/kit/install.sh --company-update /tmp/u3.json" > "$LOGS/update.log" 2>&1 && pass "signed update applied" || fail "signed update: exit $?"
+  grep -q 'tsfw-kit-check: \([0-9]*\)/\1 passed' "$LOGS/update.log" && pass "self-test passes after the update" || fail "self-test after the update"
+  vpn_up corp-tcp && pass "VPN: the server the company added connects" || fail "VPN: the server the company added doesn't connect"
+  vpn_up rogue-udp && fail "VPN: an unnamed server connects after the update" || pass "VPN: unnamed servers still blocked after the update"
+  refused_update 3 "old update" "the same update again (replay)"
+  update 2 "$ADD" corp; refused_update 2 "old update" "an older serial"
+  ssh_ "sudo SUDO_USER=tester bash ~/kit/install.sh --yes" > "$LOGS/reinstall-after-update.log" 2>&1 || true
+  ssh_ 'sudo grep -q "\"serial\": 3" /etc/tsfw-kit/company-vpn.json' && grep -q 'tsfw-kit-check: \([0-9]*\)/\1 passed' "$LOGS/reinstall-after-update.log" \
+    && pass "a re-run keeps the company's update" || fail "a re-run lost the company's update"
+  a=$(ssh_ 'sudo nmcli --wait 60 connection up corp-udp >/dev/null 2>&1; getent ahostsv4 intranet.corp.test | head -1 | cut -d" " -f1; sudo nmcli connection down corp-udp >/dev/null 2>&1' || true)
+  [ "$a" = 10.8.0.1 ] && pass "DNS: internal names still answered after the update" || fail "DNS: internal name gave '$a' after the update"
   say "company VPN: --remove-company-vpn"
   ssh_ "sudo SUDO_USER=tester bash ~/kit/install.sh --yes --remove-company-vpn" > "$LOGS/remove.log" 2>&1 && pass "removal re-run exit 0" || fail "removal re-run"
   grep -q 'tsfw-kit-check: \([0-9]*\)/\1 passed' "$LOGS/remove.log" && pass "self-test passes after removal" || fail "self-test after removal"

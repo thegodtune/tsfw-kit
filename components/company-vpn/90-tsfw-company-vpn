@@ -1,0 +1,7 @@
+#!/bin/sh
+# tsfw-kit: when a VPN comes up or goes down, the company VPN refresher takes
+# (or drops) the DNS server it pushed, for the company's internal domains only.
+case "$2" in
+  vpn-up|vpn-down) exec /usr/bin/systemctl --no-block start tsfw-company-vpn.service ;;
+esac
+exit 0
