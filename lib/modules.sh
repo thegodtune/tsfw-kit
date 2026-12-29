@@ -300,6 +300,14 @@ mod_dns_guard() {
   [ -s /var/lib/dns-guard/upstream.conf ] || python3 -I -c 'import runpy; u = runpy.run_path("/opt/dns-guard/upstream.py"); open(u["DNSMASQ_FILE"], "w").write(u["DIRECT"])'
   systemctl daemon-reload
   python3 -I /opt/dns-guard/update.py --no-restart
+  # unbound first, and dnsmasq's upstream decided before dnsmasq starts, so it
+  # starts on the right one (switching later would stall it for a moment).
+  local up=""
+  if have unbound; then
+    systemctl stop dns-guard-upstream 2>/dev/null || true
+    systemctl restart dns-guard-tls
+    up=$(python3 -I /opt/dns-guard/upstream.py --once 2>/dev/null)
+  fi
   systemctl enable dns-guard >/dev/null 2>&1
   systemctl restart dns-guard
   if ! wait_dns _check_dns_guard_local 30; then
@@ -313,10 +321,9 @@ mod_dns_guard() {
     config_add_component dns-guard
     if have unbound; then
       systemctl enable dns-guard-tls dns-guard-upstream >/dev/null 2>&1
-      systemctl restart dns-guard-tls dns-guard-upstream
+      systemctl restart dns-guard-upstream
       config_add_component dns-tls
-      local i; for i in $(seq 1 20); do grep -q '^server=127.0.0.3' /var/lib/dns-guard/upstream.conf && break; sleep 1; done
-      if grep -q '^server=127.0.0.3' /var/lib/dns-guard/upstream.conf; then
+      if [ "$up" = tls ]; then
         say "  upstream: Cloudflare Families over TLS"
       else
         say "  upstream: Cloudflare Families, plain DNS for now (TLS couldn't get out yet; retried every 30 seconds)"

@@ -163,5 +163,21 @@ def main():
             time.sleep(1)
 
 
+def once():
+    """At install, before dnsmasq starts: write the right file from the start,
+    so dnsmasq never has to switch (and stall) right after."""
+    import sys
+    for _ in range(8):
+        if tls_works() and udp_answers("127.0.0.3"):
+            write(DNSMASQ_FILE, VIA_UNBOUND)
+            print("tls")
+            return
+        time.sleep(2)
+    write(DNSMASQ_FILE, DIRECT)
+    print("plain")
+    sys.exit(0)
+
+
 if __name__ == "__main__":
-    main()
+    import sys
+    once() if sys.argv[1:] == ["--once"] else main()
