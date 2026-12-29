@@ -217,8 +217,9 @@ def checks(cfg):
                 check("unbound asks only Cloudflare Families", ub in (u["UNBOUND_TLS"], u["UNBOUND_PLAIN"]), ub.splitlines()[0][:80] if ub else "missing")
             except Exception as e:
                 check("unbound asks only Cloudflare Families", False, str(e)[:80])
-            st, ips = dig("pornhub.com", "127.0.0.3")
-            check("Families through unbound answers (and blocks)", ips == ["0.0.0.0"], st)
+            if is_online:
+                st, ips = dig("pornhub.com", "127.0.0.3")
+                check("Families through unbound answers (and blocks)", ips == ["0.0.0.0"], st)
         groups = cfg.get("social_groups", [])
         if groups:
             names, g = {}, None

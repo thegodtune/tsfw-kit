@@ -17,7 +17,7 @@ fedora_bundle() {
   echo "== $1 (fedora:$n)"
   docker run --rm -e N="$n" -e ID="$id" -e V="$1" -v "$OUT:/out" -v "$KIT/components/nsfw-guard/requirements.txt:/req.txt:ro" "fedora:$n" bash -ec '
     dnf -y -q install python3 tar createrepo_c "https://mirrors.rpmfusion.org/free/fedora/rpmfusion-free-release-$N.noarch.rpm" >/dev/null
-    PKGS="nftables dnsmasq unbound bind-utils python3 e2fsprogs ca-certificates ffmpeg firefox libdnf5-plugin-actions rpmfusion-free-release policycoreutils-python-utils"
+    PKGS="nftables dnsmasq unbound unbound-libs unbound-anchor python3-unbound bind-utils python3 e2fsprogs ca-certificates ffmpeg firefox libdnf5-plugin-actions rpmfusion-free-release policycoreutils-python-utils"
     # nsfw-guard runs on Python 3.14 where the default is newer (no onnxruntime wheels yet).
     py=python3; python3 -c "import sys; sys.exit(sys.version_info < (3, 15))" && { PKGS="$PKGS python3.14"; py=python3.14; }
     mkdir -p /b/rpms /b/wheels

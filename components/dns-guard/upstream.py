@@ -33,12 +33,15 @@ FAMILIES = ["1.1.1.3", "1.0.0.3", "2606:4700:4700::1113", "2606:4700:4700::1003"
 NAME = "family.cloudflare-dns.com"
 VIA_UNBOUND = "# Families through unbound (127.0.0.3)\nserver=127.0.0.3\n"
 DIRECT = "# Families directly (unbound isn't answering)\n" + "".join(f"server={a}\n" for a in FAMILIES)
+# unbound uses Families' IPv4 addresses: where IPv6 has no route, unbound
+# keeps trying the IPv6 ones and answers slowly (or, before 1.17, not at all).
+# dnsmasq's direct fallback still has all four.
 UNBOUND_TLS = ("# Cloudflare Families over TLS (written by dns-guard-upstream)\n"
                "forward-zone:\n  name: \".\"\n  forward-tls-upstream: yes\n"
-               + "".join(f"  forward-addr: {a}@853#{NAME}\n" for a in FAMILIES))
+               + "".join(f"  forward-addr: {a}@853#{NAME}\n" for a in FAMILIES[:2]))
 UNBOUND_PLAIN = ("# Cloudflare Families, plain DNS: TLS can't get out on this network (written by dns-guard-upstream)\n"
                  "forward-zone:\n  name: \".\"\n"
-                 + "".join(f"  forward-addr: {a}\n" for a in FAMILIES))
+                 + "".join(f"  forward-addr: {a}\n" for a in FAMILIES[:2]))
 
 
 def query(name):
