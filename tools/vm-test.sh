@@ -230,7 +230,8 @@ company_checks() {
   a=$(ssh_ 'getent ahostsv4 pornhub.com | head -1 | cut -d" " -f1' || true)
   # (0.0.0.0 from dns-guard; no address at all where systemd-resolved drops that answer)
   { [ "$a" = 0.0.0.0 ] || [ -z "$a" ]; } && pass "DNS: adult sites still blocked through the tunnel ($1)" || fail "DNS: pornhub.com gave '$a' through the tunnel ($1)"
-  ssh_ 'dig +time=3 +tries=1 blockaway.net A | grep -q "status: NXDOMAIN"' && pass "DNS: proxy sites still blocked through the tunnel ($1)" || fail "DNS: proxy site resolves through the tunnel ($1)"
+  a=$(ssh_ 'dig +time=3 +tries=2 blockaway.net A | grep -o "status: [A-Z]*\|timed out\|no servers" | head -1' || true)
+  [ "$a" = "status: NXDOMAIN" ] && pass "DNS: proxy sites still blocked through the tunnel ($1)" || fail "DNS: proxy site resolves through the tunnel ($a) ($1)"
   ssh_ '! resolvectl dns 2>/dev/null | grep -q 10.8.0.1 && ! grep -q 10.8.0.1 /etc/resolv.conf' \
     && pass "DNS: the VPN's pushed DNS is ignored ($1)" || fail "DNS: the VPN's pushed DNS is in use: $(ssh_ 'resolvectl dns' | tr '\n' ' ' | cut -c1-150) ($1)"
   ssh_ '! dig +time=3 +tries=1 @10.8.0.1 pornhub.com A >/dev/null' && pass "DNS: a user can't ask the company's DNS directly ($1)" || fail "DNS: a user can ask the company's DNS directly ($1)"
@@ -552,7 +553,8 @@ browser_checks() {
   blocked "$out" && pass "chromium: listed proxy site blocked" || fail "chromium: listed proxy site reachable"
   # Proxy and VPN sites only the HaGeZi bypass list (or the kit's own extra list) has.
   local d; for d in anyproxy.site zerotier.com; do
-    ssh_ "dig +time=3 +tries=2 $d A | grep -q 'status: NXDOMAIN'" && pass "dns: $d blocked" || fail "dns: $d not blocked"
+    st=$(ssh_ "dig +time=3 +tries=2 $d A | grep -o 'status: [A-Z]*\|timed out\|no servers' | head -1" || true)
+    [ "$st" = "status: NXDOMAIN" ] && pass "dns: $d blocked" || fail "dns: $d not blocked ($st)"
   done
   if [ "${1:-}" = online ]; then
     out=$(chromium_load https://example.com/)

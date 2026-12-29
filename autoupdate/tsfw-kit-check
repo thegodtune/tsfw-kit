@@ -214,7 +214,11 @@ def checks(cfg):
             service("dns-guard-tls")
             service("dns-guard-upstream")
             if is_online and up == ["server=127.0.0.3"]:
+                # (a first query opens the TLS connection, which can take a moment)
                 st, ips = dig("pornhub.com", "127.0.0.3")
+                if ips != ["0.0.0.0"]:
+                    time.sleep(2)
+                    st, ips = dig("pornhub.com", "127.0.0.3")
                 check("Families over TLS answers (and blocks)", ips == ["0.0.0.0"], st)
         groups = cfg.get("social_groups", [])
         if groups:

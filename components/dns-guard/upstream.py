@@ -126,7 +126,7 @@ def set_dnsmasq(content, why):
     if read(DNSMASQ_FILE) == content:
         return
     write(DNSMASQ_FILE, content)
-    subprocess.run(["systemctl", "kill", "-s", "HUP", "--kill-whom=main", "dns-guard.service"], capture_output=True)
+    subprocess.run(["systemctl", "kill", "-s", "HUP", "dns-guard.service"], capture_output=True)
     print(why, flush=True)
 
 
