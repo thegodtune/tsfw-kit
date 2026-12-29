@@ -285,7 +285,8 @@ NFT' || fail "test: couldn't block DoT"
   ssh_ 'for i in $(seq 1 40); do { grep -q "^server=1.1.1.3" /var/lib/dns-guard/upstream.conf; } && exit 0; sleep 3; done; exit 1' \
     && pass "DoT blocked by the network: plain DNS to Families" || fail "DoT blocked by the network: no fallback"
   ssh_ 'getent ahostsv4 wikipedia.org >/dev/null' && pass "DoT blocked: names still resolve" || fail "DoT blocked: names don't resolve"
-  ssh_ 'dig +time=3 +short @127.0.0.2 pornhub.com A | grep -qx 0.0.0.0' && pass "DoT blocked: adult sites still blocked" || fail "DoT blocked: adult site resolves"
+  a=$(ssh_ 'for i in 1 2 3; do a=$(dig +time=3 +short @127.0.0.2 pornhub.com A | head -1); [ -n "$a" ] && break; sleep 2; done; echo $a' || true)
+  [ "$a" = 0.0.0.0 ] && pass "DoT blocked: adult sites still blocked" || fail "DoT blocked: adult site resolves (${a:-no answer})"
   ssh_ 'sudo /usr/local/sbin/tsfw-kit-check --no-notify' > "$LOGS/check-nodot.txt" 2>&1 || true
   grep -q 'tsfw-kit-check: \([0-9]*\)/\1 passed' "$LOGS/check-nodot.txt" && pass "self-test passes on plain DNS" || fail "self-test on plain DNS"
   ssh_ 'sudo nft delete table inet test_nodot' || true
@@ -538,7 +539,13 @@ social_checks() {
 
 # chromium_load URL: what real Chromium (as the normal user) gets. A blocked
 # page has an empty DOM and a "Page load failed: net::ERR_..." line.
-chromium_load() { ssh_ "PATH=\$PATH:/snap/bin timeout 60 ${CHROME##*/} --headless=new --disable-gpu --dump-dom $1 2>&1" || true; }
+# (once more if Chromium printed nothing at all: it didn't load anything, blocked or not)
+chromium_load() {
+  local out
+  out=$(ssh_ "PATH=\$PATH:/snap/bin timeout 60 ${CHROME##*/} --headless=new --disable-gpu --dump-dom $1 2>&1" || true)
+  [ -n "$out" ] || out=$(ssh_ "PATH=\$PATH:/snap/bin timeout 60 ${CHROME##*/} --headless=new --disable-gpu --dump-dom $1 2>&1" || true)
+  printf '%s\n' "$out"
+}
 blocked() { grep -q 'Page load failed: net::ERR_' <<<"$1" && ! grep -q '<body' <<<"$1"; }
 
 browser_checks() {
