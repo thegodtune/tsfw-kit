@@ -30,7 +30,9 @@ case $1 in
   wg)
     ip link del wgt 2>/dev/null
     ip link add wgt type wireguard || exit 2
-    wg set wgt private-key "$DIR/wg-client.key" ${4:+listen-port $4} \
+    # (in /etc/wireguard: Debian 14 lets wg read keys only from there)
+    install -d -m 700 /etc/wireguard && install -m 600 "$DIR/wg-client.key" /etc/wireguard/tsfw-test.key
+    wg set wgt private-key /etc/wireguard/tsfw-test.key ${4:+listen-port $4} \
       peer "$(cat "$DIR/wg-server.pub")" endpoint "$2:$3" allowed-ips 10.12.0.1/32 persistent-keepalive 1 || { ip link del wgt; exit 2; }
     ip addr add 10.12.0.2/24 dev wgt; ip link set wgt up
     wg show wgt latest-handshakes | grep -q . || { ip link del wgt; exit 2; }
