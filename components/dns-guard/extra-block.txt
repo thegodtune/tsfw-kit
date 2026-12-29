@@ -12,6 +12,37 @@ apporto.com
 browserstack.com
 lambdatest.com
 saucelabs.com
+# More cloud browsers, remote desktops and phones in the browser (like
+# browser.lol: a real browser, desktop or Android phone running on someone
+# else's server and shown in a tab, out of the DNS filter's sight).
+send.win
+shells.com
+turbo.net
+authentic8.com
+puter.com
+cloudmosa.com
+puffin.com
+dosaygo.com
+browserbox.pro
+cameyo.com
+tabbit.ai
+rebrowser.net
+mightyapp.com
+browserless.io
+hyperbrowser.ai
+testingbot.com
+testmuai.com
+crossbrowsertesting.com
+appetize.io
+apkonline.net
+myandroid.org
+now.gg
+duoplus.net
+cloudphone.tech
+geelark.com
+vmoscloud.com
+ugphone.com
+redfinger.com
 translate.goog
 archive.ph
 archive.today

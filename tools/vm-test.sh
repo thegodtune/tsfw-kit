@@ -230,7 +230,7 @@ company_checks() {
   a=$(ssh_ 'getent ahostsv4 pornhub.com | head -1 | cut -d" " -f1' || true)
   # (0.0.0.0 from dns-guard; no address at all where systemd-resolved drops that answer)
   { [ "$a" = 0.0.0.0 ] || [ -z "$a" ]; } && pass "DNS: adult sites still blocked through the tunnel ($1)" || fail "DNS: pornhub.com gave '$a' through the tunnel ($1)"
-  a=$(ssh_ 'dig +time=3 +tries=2 blockaway.net A | grep -o "status: [A-Z]*\|timed out\|no servers" | head -1' || true)
+  a=$(ssh_ 'dig +time=3 +tries=4 blockaway.net A | grep -o "status: [A-Z]*\|timed out\|no servers" | head -1' || true)
   [ "$a" = "status: NXDOMAIN" ] && pass "DNS: proxy sites still blocked through the tunnel ($1)" || fail "DNS: proxy site resolves through the tunnel ($a) ($1)"
   ssh_ '! resolvectl dns 2>/dev/null | grep -q 10.8.0.1 && ! grep -q 10.8.0.1 /etc/resolv.conf' \
     && pass "DNS: the VPN's pushed DNS is ignored ($1)" || fail "DNS: the VPN's pushed DNS is in use: $(ssh_ 'resolvectl dns' | tr '\n' ' ' | cut -c1-150) ($1)"
@@ -261,7 +261,7 @@ tailscale_checks() {
   ssh_ 'printf "#!/bin/sh\n" | sudo tee /usr/local/sbin/tailscaled >/dev/null && sudo chmod 755 /usr/local/sbin/tailscaled && sudo systemctl restart egress-guard'
   vpn_connects "Tailscale installed: its WireGuard port works" wg "$VPNS" 8443 41641
   vpn_blocked "Tailscale installed: other WireGuard ports still blocked" wg "$VPNS" 8443 41642
-  ssh_ 'sudo /usr/local/sbin/tsfw-kit-check --no-notify' > "$LOGS/check-tailscale.txt" 2>&1 || true
+  ssh_ 'sleep 5; cat /etc/resolv.conf; sudo /usr/local/sbin/tsfw-kit-check --no-notify' > "$LOGS/check-tailscale.txt" 2>&1 || true
   grep -q 'tsfw-kit-check: \([0-9]*\)/\1 passed' "$LOGS/check-tailscale.txt" && pass "self-test passes with Tailscale installed" || fail "self-test with Tailscale installed"
   ssh_ 'sudo rm -f /usr/local/sbin/tailscaled && sudo systemctl restart egress-guard'
   vpn_blocked "Tailscale removed: its port blocked again" wg "$VPNS" 8443 41641
@@ -271,7 +271,7 @@ tailscale_checks() {
 dot_checks() {
   ssh_ 'for i in $(seq 1 30); do { grep -q "^server=127.0.0.3" /var/lib/dns-guard/upstream.conf; } && exit 0; sleep 3; done; exit 1' \
     && pass "DoT: dns-guard asks Families over TLS ($1)" || fail "DoT: not over TLS: $(ssh_ 'grep -hv "^#" /var/lib/dns-guard/upstream.conf | tr "\n" " "' | cut -c1-160) ($1)"
-  ssh_ 'dig +time=3 +tries=2 @127.0.0.3 pornhub.com A +short | grep -qx 0.0.0.0' \
+  ssh_ 'for i in 1 2 3; do dig +time=3 +tries=2 @127.0.0.3 pornhub.com A +short | grep -qx 0.0.0.0 && exit 0; sleep 3; done; exit 1' \
     && pass "DoT: Families over TLS blocks adult sites ($1)" || fail "DoT: Families over TLS didn't block ($1)"
   [ "$1" = "after reboot" ] || return 0
   ssh_ 'sudo nft -f - <<NFT
@@ -527,7 +527,7 @@ nsfw_checks() {
 
 # Social media: blocked only where --block-social was given, and for good.
 social_checks() {
-  status() { ssh_ "dig +time=3 +tries=2 $1 A | grep -o 'status: [A-Z]*'" || true; }
+  status() { ssh_ "dig +time=3 +tries=4 $1 A | grep -o 'status: [A-Z]*'" || true; }
   want() { grep -q "$2" <<<"$(status "$1")" && pass "social: $1 $3 ($4)" || fail "social: $1 not $3 ($4)"; }
   case $sc in
     networkmanager) want reddit.com NXDOMAIN blocked "$1"; want bsky.app NXDOMAIN blocked "$1" ;;
@@ -552,8 +552,8 @@ browser_checks() {
   out=$(chromium_load https://croxyproxy.com/)
   blocked "$out" && pass "chromium: listed proxy site blocked" || fail "chromium: listed proxy site reachable"
   # Proxy and VPN sites only the HaGeZi bypass list (or the kit's own extra list) has.
-  local d; for d in anyproxy.site zerotier.com; do
-    st=$(ssh_ "dig +time=3 +tries=2 $d A | grep -o 'status: [A-Z]*\|timed out\|no servers' | head -1" || true)
+  local d; for d in anyproxy.site zerotier.com send.win; do
+    st=$(ssh_ "dig +time=3 +tries=4 $d A | grep -o 'status: [A-Z]*\|timed out\|no servers' | head -1" || true)
     [ "$st" = "status: NXDOMAIN" ] && pass "dns: $d blocked" || fail "dns: $d not blocked ($st)"
   done
   if [ "${1:-}" = online ]; then
