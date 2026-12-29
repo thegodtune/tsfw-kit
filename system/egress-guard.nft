@@ -22,7 +22,11 @@ table inet egress_guard {
   chain in {
     type filter hook input priority 0; policy accept;
     ct state new udp length < 400 @ih,0,8 { 0x38, 0x50 } drop
-    meta l4proto tcp meta length < 600 @ih,0,16 14-399 @ih,16,8 { 0x38, 0x50 } drop
+    # (TCP: only a connection's first data, as in "out" below)
+    meta l4proto tcp ct state new ct mark set ct mark or 0x20000000
+    meta l4proto tcp ct mark & 0x20000000 == 0x20000000 @ih,0,16 14-399 @ih,16,8 { 0x38, 0x50 } drop
+    meta l4proto tcp ct mark & 0x20000000 == 0x20000000 @ih,0,8 < 0x80 ct mark set ct mark and 0xdfffffff
+    meta l4proto tcp ct mark & 0x20000000 == 0x20000000 @ih,0,8 >= 0x80 ct mark set ct mark and 0xdfffffff
     udp dport != @wg_ok udp length 156 @ih,0,32 0x01000000 drop
   }
   chain out {
@@ -39,8 +43,15 @@ table inet egress_guard {
     # VPNs on any port (443 included), by the shape of their first packets.
     # OpenVPN over UDP: a new flow opening with a client reset (opcode 7 or 10).
     ct state new udp length < 400 @ih,0,8 { 0x38, 0x50 } drop
-    # OpenVPN over TCP: a 2-byte length, then the client reset.
-    meta l4proto tcp meta length < 600 @ih,0,16 14-399 @ih,16,8 { 0x38, 0x50 } drop
+    # OpenVPN over TCP: a 2-byte length, then the client reset, as the first
+    # data of a connection. Only the first: later data could have those bytes
+    # by chance, and a dropped segment is resent the same, stalling it. New
+    # connections are flagged in one bit of the conntrack mark (other bits
+    # untouched); their first data is checked, then the flag is cleared.
+    meta l4proto tcp ct state new ct mark set ct mark or 0x20000000
+    meta l4proto tcp ct mark & 0x20000000 == 0x20000000 @ih,0,16 14-399 @ih,16,8 { 0x38, 0x50 } drop
+    meta l4proto tcp ct mark & 0x20000000 == 0x20000000 @ih,0,8 < 0x80 ct mark set ct mark and 0xdfffffff
+    meta l4proto tcp ct mark & 0x20000000 == 0x20000000 @ih,0,8 >= 0x80 ct mark set ct mark and 0xdfffffff
     # WireGuard: its handshake initiation (type 1, 148 bytes), and the
     # response (type 2, 92 bytes) to one the other end started.
     udp sport != @wg_ok udp length 156 @ih,0,32 0x01000000 drop
