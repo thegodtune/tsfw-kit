@@ -189,18 +189,36 @@ def checks(cfg):
         check("nftables dns_guard (DoH servers, container DNS)", "inet dns_guard" in tables)
         st, _ = dig("croxyproxy.com", resolver())
         check("system DNS goes through dns-guard (proxy sites blocked)", st == "NXDOMAIN", st)
-        # Its upstream is only ever Cloudflare Families: over TLS (127.0.0.3)
-        # or, where TLS can't get out, its plain addresses.
+        # Its upstream is only ever Cloudflare Families: through unbound on
+        # 127.0.0.3 (over TLS, or plain where TLS can't get out), or directly.
         up = [l.strip() for l in (read("/var/lib/dns-guard/upstream.conf") or b"").decode().splitlines()
               if l.strip() and not l.startswith("#")]
-        plain = ["server=1.1.1.3", "server=1.0.0.3", "server=2606:4700:4700::1113", "server=2606:4700:4700::1003"]
-        check("dns-guard asks only Cloudflare Families", up in (["server=127.0.0.3"], plain), ", ".join(up)[:120])
+        direct = ["server=1.1.1.3", "server=1.0.0.3", "server=2606:4700:4700::1113", "server=2606:4700:4700::1003"]
+        # (plus, on a company machine, its internal domains to a private address:
+        # the DNS server its VPN pushed)
+        cvd = set((load(os.path.join(ETC, "company-vpn.json"), {}) or {}).get("domains", []))
+        def company_line(l):
+            m = re.fullmatch(r"server=/([a-z0-9.-]+)/([0-9a-fA-F.:]+)", l)
+            try:
+                return bool(m) and m.group(1) in cvd and ipaddress.ip_address(m.group(2)).is_private
+            except ValueError:
+                return False
+        extra = [l for l in up if l.startswith("server=/")]
+        up = [l for l in up if not l.startswith("server=/")]
+        check("dns-guard asks only Cloudflare Families", up in (["server=127.0.0.3"], direct) and all(map(company_line, extra)),
+              ", ".join(up + [l for l in extra if not company_line(l)])[:120])
         if "dns-tls" in comps:
             service("dns-guard-tls")
             service("dns-guard-upstream")
-            if up == ["server=127.0.0.3"]:
-                st, ips = dig("pornhub.com", "127.0.0.3")
-                check("Families over TLS answers (and blocks)", ips == ["0.0.0.0"], st)
+            try:
+                import runpy
+                u = runpy.run_path("/opt/dns-guard/upstream.py")
+                ub = (read(u["UNBOUND_FILE"]) or b"").decode()
+                check("unbound asks only Cloudflare Families", ub in (u["UNBOUND_TLS"], u["UNBOUND_PLAIN"]), ub.splitlines()[0][:80] if ub else "missing")
+            except Exception as e:
+                check("unbound asks only Cloudflare Families", False, str(e)[:80])
+            st, ips = dig("pornhub.com", "127.0.0.3")
+            check("Families through unbound answers (and blocks)", ips == ["0.0.0.0"], st)
         groups = cfg.get("social_groups", [])
         if groups:
             names, g = {}, None

@@ -288,14 +288,22 @@ mod_dns_guard() {
   # let it read dns-guard's config and the CA certificates too.
   if [ -f /etc/apparmor.d/usr.sbin.unbound ]; then
     local aa=/etc/apparmor.d/local/usr.sbin.unbound
-    if ! grep -q 'tsfw-kit' "$aa" 2>/dev/null; then
+    if ! grep -q 'unbound-upstream.conf' "$aa" 2>/dev/null; then
       printf '%s\n' "# tsfw-kit: dns-guard-tls (unbound with dns-guard's config)" \
-        "/etc/dns-guard/ r," "/etc/dns-guard/unbound.conf r," "/var/lib/dns-guard/unbound-ca.conf r," \
+        "/etc/dns-guard/ r," "/etc/dns-guard/unbound.conf r," "/var/lib/dns-guard/unbound-ca.conf r," "/var/lib/dns-guard/unbound-upstream.conf r," \
         "/etc/ssl/certs/ r," "/etc/ssl/certs/** r," "/usr/share/ca-certificates/** r," >> "$aa"
     fi
     have apparmor_parser && { apparmor_parser -r /etc/apparmor.d/usr.sbin.unbound 2>/dev/null || warn "couldn't reload unbound's AppArmor profile"; }
   fi
-  [ -s /var/lib/dns-guard/upstream.conf ] || printf '# Cloudflare Families, plain DNS (until TLS is shown to work)\nserver=1.1.1.3\nserver=1.0.0.3\nserver=2606:4700:4700::1113\nserver=2606:4700:4700::1003\n' > /var/lib/dns-guard/upstream.conf
+  # Starting points (dns-guard-upstream keeps them right): unbound over TLS;
+  # dnsmasq straight to Families until unbound is shown to answer.
+  python3 -I - <<'PY'
+import os, runpy
+u = runpy.run_path("/opt/dns-guard/upstream.py")
+for path, content in ((u["UNBOUND_FILE"], u["UNBOUND_TLS"]), (u["DNSMASQ_FILE"], u["DIRECT"])):
+    if not os.path.exists(path):
+        open(path, "w").write(content)
+PY
   systemctl daemon-reload
   python3 -I /opt/dns-guard/update.py --no-restart
   systemctl enable dns-guard >/dev/null 2>&1
@@ -314,8 +322,11 @@ mod_dns_guard() {
       systemctl restart dns-guard-tls dns-guard-upstream
       config_add_component dns-tls
       local i; for i in $(seq 1 20); do grep -q '^server=127.0.0.3' /var/lib/dns-guard/upstream.conf && break; sleep 1; done
-      if grep -q '^server=127.0.0.3' /var/lib/dns-guard/upstream.conf; then say "  upstream: Cloudflare Families over TLS"
-      else say "  upstream: Cloudflare Families, plain DNS for now (TLS couldn't get out yet; retried every 30 seconds)"; fi
+      if grep -q '^server=127.0.0.3' /var/lib/dns-guard/upstream.conf && grep -q 'forward-tls-upstream: yes' /var/lib/dns-guard/unbound-upstream.conf; then
+        say "  upstream: Cloudflare Families over TLS"
+      else
+        say "  upstream: Cloudflare Families, plain DNS for now (TLS couldn't get out yet; retried every 30 seconds)"
+      fi
     else
       warn "unbound missing: DNS goes to Cloudflare Families unencrypted"
     fi

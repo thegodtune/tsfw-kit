@@ -223,7 +223,7 @@ company_checks() {
   local a
   a=$(ssh_ 'getent ahostsv4 intranet.corp.test | head -1 | cut -d" " -f1' || true)
   [ "$a" = 10.8.0.1 ] && pass "DNS: internal name answered by the company's DNS ($1)" || fail "DNS: internal name gave '$a' ($1)"
-  ssh_ 'grep -q "^server=127.0.0.3" /var/lib/dns-guard/upstream.conf' \
+  ssh_ 'grep -q "^server=127.0.0.3" /var/lib/dns-guard/upstream.conf && grep -q "forward-tls-upstream: yes" /var/lib/dns-guard/unbound-upstream.conf' \
     && pass "DNS: Families over TLS through the tunnel (its DNS hijack can't touch it) ($1)" || fail "DNS: not over TLS through the tunnel ($1)"
   a=$(ssh_ 'getent ahostsv4 example.com | head -1 | cut -d" " -f1' || true)
   [ -n "$a" ] && [ "$a" != 203.0.113.7 ] && pass "DNS: other names don't go to the company's DNS ($1)" || fail "DNS: example.com gave '$a' ($1)"
@@ -268,8 +268,8 @@ tailscale_checks() {
 # dot_checks PHASE: dns-guard asks Families over TLS; after a reboot, also a
 # network that blocks TLS: plain DNS to Families, then back to TLS.
 dot_checks() {
-  ssh_ 'for i in $(seq 1 30); do grep -q "^server=127.0.0.3" /var/lib/dns-guard/upstream.conf && exit 0; sleep 3; done; exit 1' \
-    && pass "DoT: dns-guard asks Families over TLS ($1)" || fail "DoT: not over TLS: $(ssh_ 'grep -v "^#" /var/lib/dns-guard/upstream.conf | tr "\n" " "') ($1)"
+  ssh_ 'for i in $(seq 1 30); do { grep -q "^server=127.0.0.3" /var/lib/dns-guard/upstream.conf && grep -q "forward-tls-upstream: yes" /var/lib/dns-guard/unbound-upstream.conf; } && exit 0; sleep 3; done; exit 1' \
+    && pass "DoT: dns-guard asks Families over TLS ($1)" || fail "DoT: not over TLS: $(ssh_ 'grep -hv "^#" /var/lib/dns-guard/upstream.conf /var/lib/dns-guard/unbound-upstream.conf | tr "\n" " "' | cut -c1-160) ($1)"
   ssh_ 'dig +time=3 +tries=2 @127.0.0.3 pornhub.com A +short | grep -qx 0.0.0.0' \
     && pass "DoT: Families over TLS blocks adult sites ($1)" || fail "DoT: Families over TLS didn't block ($1)"
   [ "$1" = "after reboot" ] || return 0
@@ -281,14 +281,14 @@ table inet test_nodot {
   }
 }
 NFT' || fail "test: couldn't block DoT"
-  ssh_ 'for i in $(seq 1 40); do grep -q "^server=1.1.1.3" /var/lib/dns-guard/upstream.conf && exit 0; sleep 3; done; exit 1' \
+  ssh_ 'for i in $(seq 1 40); do { grep -q "^server=127.0.0.3" /var/lib/dns-guard/upstream.conf && grep -q "forward-addr: 1.1.1.3$" /var/lib/dns-guard/unbound-upstream.conf; } && exit 0; sleep 3; done; exit 1' \
     && pass "DoT blocked by the network: plain DNS to Families" || fail "DoT blocked by the network: no fallback"
   ssh_ 'getent ahostsv4 wikipedia.org >/dev/null' && pass "DoT blocked: names still resolve" || fail "DoT blocked: names don't resolve"
   ssh_ 'dig +time=3 +short @127.0.0.2 pornhub.com A | grep -qx 0.0.0.0' && pass "DoT blocked: adult sites still blocked" || fail "DoT blocked: adult site resolves"
   ssh_ 'sudo /usr/local/sbin/tsfw-kit-check --no-notify' > "$LOGS/check-nodot.txt" 2>&1 || true
   grep -q 'tsfw-kit-check: \([0-9]*\)/\1 passed' "$LOGS/check-nodot.txt" && pass "self-test passes on plain DNS" || fail "self-test on plain DNS"
   ssh_ 'sudo nft delete table inet test_nodot' || true
-  ssh_ 'for i in $(seq 1 40); do grep -q "^server=127.0.0.3" /var/lib/dns-guard/upstream.conf && exit 0; sleep 3; done; exit 1' \
+  ssh_ 'for i in $(seq 1 40); do { grep -q "^server=127.0.0.3" /var/lib/dns-guard/upstream.conf && grep -q "forward-tls-upstream: yes" /var/lib/dns-guard/unbound-upstream.conf; } && exit 0; sleep 3; done; exit 1' \
     && pass "DoT: back to TLS once the network allows it" || fail "DoT: stuck on plain DNS"
 }
 
