@@ -49,6 +49,16 @@ jobs:
           - {os: opensuse-leap-16.1, scenario: resolved}
           - {os: opensuse-tumbleweed, scenario: networkmanager}
           - {os: opensuse-tumbleweed, scenario: resolved}
+          # Linux Mint (no cloud images: its base's image plus Mint's repository,
+          # Firefox and Chromium as .debs, no snapd) and LMDE.
+          - {os: mint-22.3, scenario: offline}
+          - {os: mint-22.3, scenario: networkmanager}
+          - {os: mint-22.3, scenario: resolved}
+          - {os: mint-27, scenario: offline}
+          - {os: mint-27, scenario: networkmanager}
+          - {os: mint-21.3, scenario: networkmanager}
+          - {os: lmde-7, scenario: offline}
+          - {os: lmde-7, scenario: networkmanager}
           # A company laptop given --company-vpn at the first install, against a
           # real OpenVPN server on the runner, with every way around it tried.
           - {os: "13", scenario: company-vpn}
@@ -56,6 +66,7 @@ jobs:
           - {os: fedora-45, scenario: company-vpn}
           - {os: arch, scenario: company-vpn}
           - {os: opensuse-leap-16.1, scenario: company-vpn}
+          - {os: mint-22.3, scenario: company-vpn}
     name: ${{ matrix.os }} / ${{ matrix.scenario }}
     steps:
       - uses: actions/checkout@v4

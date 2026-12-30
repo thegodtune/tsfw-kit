@@ -15,6 +15,13 @@ BUNDLES="https://github.com/$REPO/releases/download/bundles-4"
 . /etc/os-release
 ver=${VERSION_ID:-}
 [ -n "$ver" ] || case "${VERSION_CODENAME:-}" in forky) ver=14 ;; trixie) ver=13 ;; bookworm) ver=12 ;; esac
+# Linux Mint and LMDE use the bundle of the Ubuntu or Debian release they're built on.
+if [ "$ID" = linuxmint ]; then
+  case "${UBUNTU_CODENAME:-}:${DEBIAN_CODENAME:-}" in
+    jammy:*) ID=ubuntu ver=22.04 ;; noble:*) ID=ubuntu ver=24.04 ;; resolute:*) ID=ubuntu ver=26.04 ;;
+    *:trixie) ID=debian ver=13 ;; *:forky) ID=debian ver=14 ;;
+  esac
+fi
 arch=$(dpkg --print-architecture 2>/dev/null || uname -m | sed 's/^x86_64$/amd64/; s/^aarch64$/arm64/')
 dir=/var/cache/tsfw-kit; mkdir -p "$dir"; cd "$dir"
 

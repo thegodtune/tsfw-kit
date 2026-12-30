@@ -65,6 +65,8 @@ fedora_bundle() {
 }
 
 for v in "$@"; do
+  # Linux Mint uses the bundle of the release it's built on.
+  case $v in mint-21*) v=ubuntu-22.04 ;; mint-22*) v=ubuntu-24.04 ;; mint-27) v=ubuntu-26.04 ;; lmde-7) v=13 ;; esac
   case $v in fedora-*) fedora_bundle "$v"; continue ;; opensuse-leap-*) opensuse_bundle "$v"; continue ;; esac
   case $v in
     12) img=debian:bookworm; id=debian12 ;; 13) img=debian:trixie; id=debian13 ;; 14) img=debian:forky; id=debian14 ;;

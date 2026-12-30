@@ -1,7 +1,7 @@
 # tsfw-kit
 
 Blocks pornography on Linux at every layer: browsers, DNS, network, Tor and
-files on disk. Supported today: Debian, Ubuntu, Fedora, Arch and openSUSE, with more
+files on disk. Supported today: Debian, Ubuntu, Linux Mint, Fedora, Arch and openSUSE, with more
 distributions on the way ([Supported](#supported)).
 
 It is built so that switching it off takes deliberate, slow effort: settings
@@ -66,6 +66,7 @@ from the bundle, and the blocklists start from the snapshots in `data/`
 |---|---|---|
 | Debian | 12, 13, 14 | Offline bundles available. |
 | Ubuntu | 22.04, 24.04, 26.04 LTS | Firefox and Chromium are snaps there: they get the policies and are kept (only from the Snap Store; a sideloaded copy is removed). Offline bundles available; a snap can't go in a bundle, so a machine without Firefox needs a connection to get it. |
+| Linux Mint | 21.x, 22.x, 27; LMDE 7 | Built on Ubuntu 22.04, 24.04 and 26.04 LTS (LMDE on Debian 13), and uses their offline bundles. Firefox and Chromium are Mint's own packages (Mint blocks snaps), and get the policies. VM-tested on images built the way Mint is: its base's cloud image plus Mint's repository, packages and release files (Mint publishes no cloud images). |
 | Fedora | 44, 45 | Packages come with dnf. nsfw-guard's ffmpeg comes from [RPM Fusion](https://rpmfusion.org/) Free, which the installer enables: Fedora's own ffmpeg-free can't decode HEVC (or H.264 without Cisco's library), so most videos would go unchecked. SELinux stays enforcing. Offline bundles available. |
 | Arch Linux | rolling | Packages come with pacman. No offline bundle: Arch doesn't support installing packages older or newer than the rest of the system, so the install needs a connection (the guards themselves work offline). If the machine's package lists are out of date, the installer updates the system first (`pacman -Syu`), as Arch requires. |
 | openSUSE Leap | 16.0, 16.1 | Packages come with zypper; unfiltered browsers and Tor are blocked with zypper package locks (which YaST obeys too). nsfw-guard's ffmpeg comes from [Packman](https://packman.links2linux.de/) Essentials, which the installer adds: openSUSE's own ffmpeg can't decode HEVC (or H.264 without Cisco's library). SELinux stays enforcing. Offline bundles available. |
@@ -243,7 +244,7 @@ tools/test.sh 13 offline           # install in a throwaway container
 ## Not covered
 
 - Other devices need their own setup: for iPhone, iPad and Mac see [apple/README.md](apple/README.md); Android and Windows aren't covered yet.
-- Anyone with root on the machine can, with effort, undo all of this.
+- Anyone with root on the machine can, with effort, undo all of this. That includes restoring a system snapshot taken before the install (Timeshift, which Linux Mint sets up by default; Snapper on openSUSE): it brings the machine back as it was without the kit.
 - The AI agents' standing request is a request, not a lock: it works with agents
   that read their instruction files, not with chat assistants in a browser or an
   agent run with its instructions turned off.
