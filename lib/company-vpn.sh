@@ -166,7 +166,6 @@ _cv_remove() {
   done
   rm -f /run/tsfw-kit/company-dns-servers
   rmdir /etc/systemd/system/egress-guard.service.d /etc/systemd/system/dns-guard.service.d 2>/dev/null || true
-  systemctl kill -s USR1 dns-guard-upstream 2>/dev/null || true
   systemctl daemon-reload
   systemctl restart egress-guard 2>/dev/null || true
   active dns-guard && systemctl restart dns-guard

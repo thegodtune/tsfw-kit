@@ -58,7 +58,6 @@ PY
   local new; new=$(sed -n 's/^DNS //p' <<<"$out")
   if [ "$new" != "$(cat "$SERVERS" 2>/dev/null)" ]; then
     printf '%s\n' "$new" | sed '/^$/d' > "$SERVERS"
-    systemctl kill -s USR1 dns-guard-upstream 2>/dev/null || true
     echo "company DNS pushed by the VPN: $(sed 's/^server=//' "$SERVERS" | paste -sd ' ' -)"
   fi
 }
