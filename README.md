@@ -73,6 +73,13 @@ amd64; other architectures work without ExtensionGuard and need to be online
 for packages. Other distributions are refused unless you pass `--force`.
 More are on the way, each added only once it passes the tests below.
 
+**iPhone, iPad and Mac:** tsfw-kit can't run there, but
+[apple/README.md](apple/README.md) sets up their own equivalents and locks
+them as far as Apple allows: a DNS profile for Cloudflare Families
+(`apple/tsfw-kit.mobileconfig`, or make one with `apple/make-profile.py`),
+Screen Time's adult-site filter with the kit's cloud-browser list, and, on an
+iPhone supervised from a Mac, a profile that can't be removed and no VPNs.
+
 ## How it's tested
 
 Every change runs on GitHub Actions in real virtual machines (KVM) booted from
@@ -229,7 +236,7 @@ tools/test.sh 13 offline           # install in a throwaway container
 
 ## Not covered
 
-- Other devices (phones, tablets) need their own setup.
+- Other devices need their own setup: for iPhone, iPad and Mac see [apple/README.md](apple/README.md); Android and Windows aren't covered yet.
 - Anyone with root on the machine can, with effort, undo all of this.
 - The AI agents' standing request is a request, not a lock: it works with agents
   that read their instruction files, not with chat assistants in a browser or an
