@@ -279,7 +279,7 @@ mod_dns_guard() {
   # The distro's own unbound service, if installing it started one: not ours.
   [ $had_unbound = 1 ] || systemctl disable --now unbound.service unbound-resolvconf.service >/dev/null 2>&1 || true
   local ca="" c
-  for c in /etc/ssl/certs/ca-certificates.crt /etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem /etc/pki/tls/certs/ca-bundle.crt /etc/ssl/cert.pem; do
+  for c in /etc/ssl/certs/ca-certificates.crt /etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem /etc/pki/tls/certs/ca-bundle.crt /etc/ssl/ca-bundle.pem /etc/ssl/cert.pem; do
     [ -s "$c" ] && { ca=$c; break; }
   done
   [ -n "$ca" ] || warn "no CA certificates found: DNS over TLS can't check Cloudflare's certificate (plain DNS to Families instead)"

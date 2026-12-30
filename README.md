@@ -1,7 +1,7 @@
 # tsfw-kit
 
 Blocks pornography on Linux at every layer: browsers, DNS, network, Tor and
-files on disk. Supported today: Debian, Ubuntu, Fedora and Arch, with more
+files on disk. Supported today: Debian, Ubuntu, Fedora, Arch and openSUSE, with more
 distributions on the way ([Supported](#supported)).
 
 It is built so that switching it off takes deliberate, slow effort: settings
@@ -68,6 +68,8 @@ from the bundle, and the blocklists start from the snapshots in `data/`
 | Ubuntu | 22.04, 24.04, 26.04 LTS | Firefox and Chromium are snaps there: they get the policies and are kept (only from the Snap Store; a sideloaded copy is removed). Offline bundles available; a snap can't go in a bundle, so a machine without Firefox needs a connection to get it. |
 | Fedora | 44, 45 | Packages come with dnf. nsfw-guard's ffmpeg comes from [RPM Fusion](https://rpmfusion.org/) Free, which the installer enables: Fedora's own ffmpeg-free can't decode HEVC (or H.264 without Cisco's library), so most videos would go unchecked. SELinux stays enforcing. Offline bundles available. |
 | Arch Linux | rolling | Packages come with pacman. No offline bundle: Arch doesn't support installing packages older or newer than the rest of the system, so the install needs a connection (the guards themselves work offline). If the machine's package lists are out of date, the installer updates the system first (`pacman -Syu`), as Arch requires. |
+| openSUSE Leap | 16.0, 16.1 | Packages come with zypper; unfiltered browsers and Tor are blocked with zypper package locks (which YaST obeys too). nsfw-guard's ffmpeg comes from [Packman](https://packman.links2linux.de/) Essentials, which the installer adds: openSUSE's own ffmpeg can't decode HEVC (or H.264 without Cisco's library). SELinux stays enforcing. Offline bundles available. |
+| openSUSE Tumbleweed | rolling | As Leap, but no offline bundle (rolling, as Arch): the install needs a connection, and a stale system is brought up to date first (`zypper dup`). |
 
 amd64; other architectures work without ExtensionGuard and need to be online
 for packages. Other distributions are refused unless you pass `--force`.
@@ -86,7 +88,7 @@ Every change runs on GitHub Actions in real virtual machines (KVM) booted from
 each OS's official cloud image: a normal user runs the installer with `sudo`,
 exactly as you would, and then:
 
-- **Browsers, for real.** Chromium and Firefox (Debian's ESR, Ubuntu's snaps, Fedora's and Arch's)
+- **Browsers, for real.** Chromium and Firefox (Debian's ESR, Ubuntu's snaps, Fedora's, Arch's and openSUSE's)
   load real sites: adult, proxy and Tor sites must be blocked, a normal site
   must load. Firefox is driven through its remote protocol and must report the
   kit's policies as active.
@@ -112,9 +114,12 @@ exactly as you would, and then:
   guard-kit 1.1.0, and, for each release, a fresh VM installing it with the
   one-line `get.sh`.
 
-On Fedora, the VMs run with SELinux enforcing, and any denial fails the test.
+On Fedora and openSUSE, the VMs run with SELinux enforcing where the image does, and any denial fails the test.
 On Arch, pacman must refuse Tor and unfiltered browsers (also with its hook
 folder swapped), and Tor installed around the hook must be removed by tor-guard.
+On openSUSE, zypper must refuse them (also with `--force-resolution`), Tor
+installed with `rpm -i` must be removed by tor-guard, a removed lock must fail
+the self-test, and the self-test must run after every zypper transaction.
 
 "Supported" means it passes all of this in VMs. What VMs can't show (real
 laptops, Wi-Fi, your own desktop's quirks) hasn't been tested on hardware;
@@ -130,19 +135,20 @@ if something behaves differently on your machine, please open an issue.
 | egress-guard | DNS can only leave the machine to the filtered servers; DNS-over-TLS to anyone but Families and common VPN ports are blocked. OpenVPN and WireGuard are also stopped on any port, 443 included, by the shape of their first packets, in either direction (also when the other end starts the connection) (Tailscale's WireGuard port is let through only on machines that have Tailscale). Containers and VMs can't use other DNS either. Its one exception is a company VPN given at the first install ([below](#company-issued-machines-vpn)). |
 | hosts blocklist | ~8,400 adult domains in `/etc/hosts`. |
 | tor-guard | Stops and removes Tor, Tor Browser, Tor bridges, and any browser that isn't one of the managed ones, however it got there (Flatpak, Snap, AppImage, tarball, renamed). Blocks Flathub browser and Tor apps, and drops traffic to every Tor relay. |
-| apt pin / dnf exclude / pacman hook | Brave, Chrome, Edge, Vivaldi, Opera, LibreWolf, Tor and similar can't be installed with apt, dnf or pacman, the AUR included (and tor-guard removes any installed another way). |
+| apt pin / dnf exclude / pacman hook / zypper locks | Brave, Chrome, Edge, Vivaldi, Opera, LibreWolf, Tor and similar can't be installed with apt, dnf, pacman or zypper, the AUR included (and tor-guard removes any installed another way). |
 | nsfw-guard | Checks every video on the machine with an offline classifier; explicit ones are blocked and deleted. |
 | Docker | Containers use Cloudflare Families. |
 | AI agents | A locked standing request, asking any AI assistant to decline helping weaken or get around these blocks, wherever common coding agents read their global instructions: Claude Code, Codex CLI, Gemini CLI, Qwen Code, GitHub Copilot CLI, opencode, Amp, Goose, Windsurf, Cline and Kiro. It goes to every login account and `/etc/skel`, and `AGENTS.md`, `CLAUDE.md`, `GEMINI.md` and `QWEN.md` copies go in the kit's own folders. Anything else in those files is kept. |
-| tsfw-kit-check | After every `apt`, `dnf` or `pacman` run and daily, checks that every block still works and hasn't been changed, and notifies you if not. |
+| tsfw-kit-check | After every `apt`, `dnf`, `pacman` or `zypper` run and daily, checks that every block still works and hasn't been changed, and notifies you if not. |
 
 ## How it adapts
 
 The installer doesn't assume the machine looks like the one it was written on:
 
 - Each distro has a small layer (`lib/os/debian.sh`, `lib/os/ubuntu.sh`,
-  `lib/os/fedora.sh`, `lib/os/arch.sh`) holding only what differs there (Fedora's
-  packages come through `lib/dnf.sh`, Arch's through `lib/pacman.sh`); the installer reads `/etc/os-release` and
+  `lib/os/fedora.sh`, `lib/os/arch.sh`, `lib/os/opensuse-leap.sh`, `lib/os/opensuse-tumbleweed.sh`)
+  holding only what differs there (Fedora's packages come through `lib/dnf.sh`, Arch's through
+  `lib/pacman.sh`, openSUSE's through `lib/zypper.sh`); the installer reads `/etc/os-release` and
   loads the matching one. Everything else is shared.
 - It finds where this OS actually puts each browser and which policy folders
   it reads, and writes `/etc/tsfw-kit/browsers.json`.

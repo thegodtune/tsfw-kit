@@ -1,0 +1,39 @@
+# tsfw-kit: zypper never installs unfiltered browsers or Tor (the apt pin's
+# counterpart), as package locks (zypper addlock). tor-guard removes any that
+# get in another way (rpm -i). The same list as system/dnf-exclude.conf.
+vivaldi*
+brave-browser*
+opera*
+yandex-browser*
+google-chrome*
+microsoft-edge*
+librewolf*
+tor
+tor-*
+torbrowser*
+torsocks*
+obfs4*
+lyrebird*
+snowflake*
+webtunnel*
+onionshare*
+onioncircuits*
+nyx
+arti
+arti-*
+oniux*
+python3*-torpy*
+mullvad-browser*
+tails*
+whonix*
+falkon*
+qutebrowser*
+midori*
+konqueror*
+netsurf*
+dillo*
+surf
+ungoogled-chromium*
+thorium*
+floorp*
+waterfox*

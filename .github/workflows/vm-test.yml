@@ -39,12 +39,23 @@ jobs:
           # connection there), the image brought up to date first.
           - {os: arch, scenario: networkmanager}
           - {os: arch, scenario: resolved}
+          # openSUSE: zypper locks, Packman's ffmpeg, SELinux; Tumbleweed is
+          # rolling (no offline bundle, as on Arch).
+          - {os: opensuse-leap-16.0, scenario: offline}
+          - {os: opensuse-leap-16.1, scenario: offline}
+          - {os: opensuse-leap-16.0, scenario: networkmanager}
+          - {os: opensuse-leap-16.0, scenario: resolved}
+          - {os: opensuse-leap-16.1, scenario: networkmanager}
+          - {os: opensuse-leap-16.1, scenario: resolved}
+          - {os: opensuse-tumbleweed, scenario: networkmanager}
+          - {os: opensuse-tumbleweed, scenario: resolved}
           # A company laptop given --company-vpn at the first install, against a
           # real OpenVPN server on the runner, with every way around it tried.
           - {os: "13", scenario: company-vpn}
           - {os: ubuntu-24.04, scenario: company-vpn}
           - {os: fedora-45, scenario: company-vpn}
           - {os: arch, scenario: company-vpn}
+          - {os: opensuse-leap-16.1, scenario: company-vpn}
     name: ${{ matrix.os }} / ${{ matrix.scenario }}
     steps:
       - uses: actions/checkout@v4

@@ -1,7 +1,7 @@
 #!/usr/bin/python3 -I
 """tsfw-kit-check: is every block still working, and still as installed?
 
-Runs as root after every apt, dnf or pacman operation (via their hooks), daily, and at the
+Runs as root after every apt, dnf, pacman or zypper operation (via their hooks), daily, and at the
 end of the installer. Only checks the components the installer recorded as
 installed, and only asks the network questions when online. Writes
 /var/lib/tsfw-kit/report.json; if anything fails, the machine's user gets a
@@ -253,6 +253,17 @@ def checks(cfg):
             check(f"social media blocked ({first})", st == "NXDOMAIN", st)
     if "autocheck" in comps:
         service("tsfw-kit-check.timer")
+    if "zypper-locks" in comps:
+        # Every lock the kit added is still there (zypper keeps the
+        # machine's own locks in the same file, so not a file comparison).
+        want = [l.strip() for l in (read(os.path.join(kit, "system/zypper-locks.txt")) or b"").decode().splitlines()
+                if l.strip() and not l.startswith("#")]
+        have = {l.split(":", 1)[1].strip() for l in (read("/etc/zypp/locks") or b"").decode().splitlines()
+                if l.startswith("solvable_name:")}
+        gone = [p for p in want if p not in have]
+        check("zypper locks (unfiltered browsers, Tor)", want and not gone, ", ".join(gone[:5]))
+        check("unchanged: /usr/lib/zypp/plugins/commit/tsfw-kit",
+              read(os.path.join(kit, "autoupdate/tsfw-kit-zypp-commit")) == read("/usr/lib/zypp/plugins/commit/tsfw-kit"))
     if "docker" in comps and os.path.exists("/etc/docker"):
         dns = load("/etc/docker/daemon.json", {}).get("dns")
         check("docker DNS = Cloudflare Families", dns == ["1.1.1.3", "1.0.0.3"], dns)
