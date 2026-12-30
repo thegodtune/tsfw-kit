@@ -94,7 +94,7 @@ footer .wrap { display: flex; justify-content: space-between; gap: 16px; flex-wr
       tsfw-kit
     </a>
     <nav class="links" aria-label="Sections">
-      <a href="#why">Why</a><a href="#what">What it does</a><a href="#install">Install</a><a href="#companies">For companies</a><a href="#apple">iPhone &amp; Mac</a><a href="#faq">FAQ</a>
+      <a href="#why">Why</a><a href="#what">What it does</a><a href="#install">Install</a><a href="#companies">For companies</a><a href="#windows">Windows</a><a href="#apple">iPhone &amp; Mac</a><a href="#faq">FAQ</a>
       <a href="https://github.com/thegodtune/tsfw-kit">GitHub</a>
     </nav>
   </div>
@@ -271,6 +271,24 @@ sudo tsfw-kit/install.sh --bundle bundle</pre><button class="copy" data-copy="cm
           <li>Servers or DNS changed? IT sends a signed update (<code>--company-key</code> at install, then <code>--company-update</code>): no reinstall.</li>
           <li>The self-check reports any other exception.</li>
         </ul>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="windows">
+  <div class="wrap two">
+    <div>
+      <h2>Windows</h2>
+      <p>tsfw-kit for Windows has the same layers. BlockNSFW and Sieve are kept installed in Chrome, Edge, Brave, Firefox and Zen, with private windows off. Windows' DNS is locked to dns-guard (Cloudflare Families plus the proxy, VPN and encrypted-DNS lists), and the kit's own network rules stay on with the Windows Firewall off. Tor and VPN drivers are refused, nsfw-guard checks videos offline, and a self-check every five minutes puts back anything removed.</p>
+      <p>For 64-bit Windows 10 and 11. Each release is installed and tested on fresh Windows Server 2022 and 2025 machines, which share Windows 10 and 11's core.</p>
+      <p><a href="https://github.com/thegodtune/tsfw-kit-windows#readme">Read the Windows README</a></p>
+    </div>
+    <div>
+      <div class="card" style="margin-top:6px">
+        <h3>Install</h3>
+        <p>In PowerShell as administrator:</p>
+        <div class="codebox"><pre id="cmd-windows">irm https://github.com/thegodtune/tsfw-kit-windows/releases/latest/download/get.ps1 | iex</pre><button class="copy" data-copy="cmd-windows">Copy</button></div>
       </div>
     </div>
   </div>
