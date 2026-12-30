@@ -51,8 +51,9 @@ pkg_pick() {
 # bundle's index isn't).
 _zypper_bundle() {
   local cmd=$1; shift
-  zypper -n -q --no-refresh --no-gpg-checks --disable-repositories --plus-repo "dir:$GK_BUNDLE/rpms" \
-    "$cmd" --no-recommends --allow-vendor-change "$@"
+  # (--repo: only the bundle, dependencies too; ~plus-repo-1 is zypper's name for it)
+  zypper -n -q --no-refresh --no-gpg-checks --plus-repo "dir:$GK_BUNDLE/rpms" \
+    "$cmd" --repo "~plus-repo-1" --no-recommends --allow-vendor-change "$@"
 }
 
 # Packman: the full ffmpeg (openSUSE's own has no HEVC decoder, and H.264

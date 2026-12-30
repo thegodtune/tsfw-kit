@@ -19,19 +19,19 @@ opensuse_bundle() {
   local n=${1#opensuse-leap-} id=opensuse-leap${1#opensuse-leap-}
   echo "== $1 (opensuse/leap:$n)"
   docker run --rm -e N="$n" -e ID="$id" -e V="$1" -v "$OUT:/out" -v "$KIT/components/nsfw-guard/requirements.txt:/req.txt:ro" "opensuse/leap:$n" bash -ec '
-    zypper -n -q --gpg-auto-import-keys in -y --no-recommends python3 tar createrepo_c >/dev/null
-    zypper -n -q --gpg-auto-import-keys ar -f -p 90 "https://ftp.gwdg.de/pub/linux/misc/packman/suse/openSUSE_Leap_$N/Essentials" packman-essentials >/dev/null
+    zypper -n -q --gpg-auto-import-keys in -y --no-recommends python3 tar findutils createrepo_c >/dev/null
     PKGS="nftables dnsmasq unbound bind-utils python3 e2fsprogs ca-certificates MozillaFirefox policycoreutils-python-utils
           ffmpeg-7 libavcodec61 libavformat61 libavutil59 libswscale8 libswresample5 libavfilter10 libavdevice61 libpostproc58"
     # Resolved into an empty root, so every dependency is downloaded, installed
     # in this image or not (as for Debian and Fedora).
-    # (Leap 16 gets its repositories from a repository service: copy both.)
-    mkdir -p /r/etc/zypp /b/rpms /b/wheels && cp -a /etc/zypp/repos.d /etc/zypp/services.d /r/etc/zypp/
-    zypper -n -q --root /r --releasever "$N" --gpg-auto-import-keys refresh-services >/dev/null
+    # (The image gets its repositories from a service, which the root lacks: added directly.)
+    mkdir -p /r /b/rpms /b/wheels
+    zypper -n -q --root /r ar -f "http://cdn.opensuse.org/distribution/leap/$N/repo/oss/x86_64" repo-oss >/dev/null
+    zypper -n -q --root /r ar -f -p 90 "https://ftp.gwdg.de/pub/linux/misc/packman/suse/openSUSE_Leap_$N/Essentials" packman-essentials >/dev/null
     zypper -n -q --root /r --releasever "$N" --gpg-auto-import-keys refresh >/dev/null
     zypper -n -q --root /r --releasever "$N" --gpg-auto-import-keys install -y --download-only --no-recommends --allow-vendor-change $PKGS >/dev/null
     find /r/var/cache/zypp/packages -name "*.rpm" -exec cp {} /b/rpms/ \;
-    ls /b/rpms/ffmpeg-7-*pm*.rpm >/dev/null   # (Packman's, not openSUSE's)
+    ls /b/rpms/ffmpeg-7-*pm*.rpm >/dev/null   # (from Packman, not openSUSE)
     createrepo_c -q /b/rpms
     python3 -m venv /v
     /v/bin/pip download -q -d /b/wheels -r /req.txt 2>/dev/null || /v/bin/pip download -q -d /b/wheels nudenet==3.4.2
