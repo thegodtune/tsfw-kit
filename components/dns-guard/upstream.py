@@ -8,13 +8,12 @@ addresses directly. Switching reloads dnsmasq, so it happens only when
 that changes, not back and forth.
 On a company machine (--company-vpn) dnsmasq also sends the company's
 internal domains to the DNS server its VPN pushed (written by the company
-VPN refresher, which wakes this with SIGUSR1).
+VPN refresher; a change is picked up within a second).
 """
 import json
 import os
 import re
 import secrets
-import signal
 import socket
 import ssl
 import struct
@@ -130,20 +129,21 @@ def set_dnsmasq(content, why):
     print(why, flush=True)
 
 
-woken = False
-
-
-def wake(*_):
-    global woken
-    woken = True
+def stamp(path):
+    try:
+        st = os.stat(path)
+        return st.st_mtime_ns, st.st_size
+    except OSError:
+        return None
 
 
 def main():
-    global woken
-    signal.signal(signal.SIGUSR1, wake)
+    # The company DNS file is watched, not signalled: a signal sent while
+    # this is (re)starting would kill it before a handler is set.
     fails = 0
     start = time.time()
     while True:
+        seen = stamp(COMPANY)
         # Through unbound when TLS gets out and unbound answers; directly
         # (plain) only after three misses, and only if plain works (offline,
         # everything fails and nothing changes).
@@ -156,10 +156,9 @@ def main():
                 set_dnsmasq(DIRECT, "TLS to Cloudflare Families isn't working on this network: asking its plain addresses")
         # Quickly after boot or a change, then every 30 seconds (or at once
         # when the company VPN's DNS changes).
-        woken = False
         quick = time.time() - start < 60 or 0 < fails < 3
         end = time.time() + (5 if quick else 30)
-        while time.time() < end and not woken:
+        while time.time() < end and stamp(COMPANY) == seen:
             time.sleep(1)
 
 

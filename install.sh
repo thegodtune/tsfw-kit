@@ -25,9 +25,17 @@
 #                  company-issued machines only, FIRST install only: allow
 #                  OpenVPN to these servers (e.g. vpn.example.com:1194/udp).
 #                  A re-run can never add or widen it. DNS stays filtered.
-#   --company-dns IP,...  --company-domains DOMAIN,...
-#                  with --company-vpn: the company's DNS server (through the
-#                  VPN) answers these internal domains, and nothing else
+#   --company-domains DOMAIN,...  [--company-dns IP,...]
+#                  with --company-vpn: the company's DNS server answers these
+#                  internal domains, and nothing else (the one its VPN pushes,
+#                  or the addresses given)
+#   --company-key FILE
+#                  with --company-vpn: the company's Ed25519 public key (PEM).
+#                  Lets the company change the allowance later, with updates
+#                  signed by it (tools/company-vpn-sign.sh)
+#   --company-update FILE
+#                  apply a company update (FILE, signed in FILE.sig) on a
+#                  machine set up with --company-key
 #   --remove-company-vpn
 #                  take a company VPN allowance away again
 #
@@ -41,7 +49,7 @@ for f in common detect packages dns modules company-vpn; do
   . "$KIT/lib/$f.sh"
 done
 
-GK_CV_SERVERS= GK_CV_DNS= GK_CV_DOMAINS= GK_CV_REMOVE=0
+GK_CV_SERVERS= GK_CV_DNS= GK_CV_DOMAINS= GK_CV_REMOVE=0 GK_CV_KEYFILE= GK_CV_UPDATE=
 YES=0 FORCE=0 GK_SOCIAL=0 GK_SOCIAL_ALLOW= GK_BUNDLE_ARG="" GK_USER="${SUDO_USER:-}" GK_EG_PASSWORD="${GK_EG_PASSWORD:-}"
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -57,8 +65,10 @@ while [ $# -gt 0 ]; do
     --company-vpn) GK_CV_SERVERS=$2; shift ;;
     --company-dns) GK_CV_DNS=$2; shift ;;
     --company-domains) GK_CV_DOMAINS=$2; shift ;;
+    --company-key) GK_CV_KEYFILE=$2; shift ;;
+    --company-update) GK_CV_UPDATE=$2; shift ;;
     --remove-company-vpn) GK_CV_REMOVE=1 ;;
-    -h|--help) sed -n '2,36p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,44p' "$0"; exit 0 ;;
     *) echo "unknown option: $1"; exit 64 ;;
   esac
   shift
@@ -77,6 +87,14 @@ load_os_layer
 if ! os_supported; then
   echo "This kit is tested on Debian 12, 13 and 14, Ubuntu 22.04, 24.04 and 26.04, Fedora 44 and 45, and Arch Linux; this is ${GK_OS_ID} ${GK_OS_VERSION}."
   [ $FORCE = 1 ] || { echo "Nothing was changed. Use --force to try anyway."; exit 1; }
+fi
+
+# A signed update from the company: only the company VPN allowance changes.
+if [ -n "$GK_CV_UPDATE" ]; then
+  [ -z "$GK_CV_SERVERS$GK_CV_KEYFILE" ] && [ $GK_CV_REMOVE = 0 ] || { echo "--company-update goes on its own."; exit 64; }
+  company_vpn_update "$GK_CV_UPDATE" || exit 1
+  say ""; /usr/local/sbin/tsfw-kit-check --no-notify || true
+  exit 0
 fi
 
 # Social media that allows adult content: which to block. Asked once; a re-run
