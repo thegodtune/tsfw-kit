@@ -19,7 +19,12 @@
 #                     the named server works, DNS stays filtered through a full
 #                     tunnel, and every way around it is tried
 #
-# Needs qemu-system-x86, qemu-utils, genisoimage and /dev/kvm (company-vpn: Docker
+# Every scenario also: VPNs nobody named (OpenVPN on tcp/udp 443, WireGuard
+# on udp 8443, from the same Docker server) connect before the install and
+# are blocked after it; dns-guard asks Families over TLS, falls back to plain
+# DNS where a network blocks TLS, and goes back to TLS.
+#
+# Needs qemu-system-x86, qemu-utils, genisoimage and /dev/kvm (and Docker:
 # too). Logs go to vm-logs/.
 set -euo pipefail
 KIT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -110,6 +115,8 @@ case $sc in
                           arch) pkgs="$pkgs networkmanager networkmanager-openvpn" ;;
                           *) pkgs="$pkgs network-manager network-manager-openvpn systemd-resolved" ;; esac ;;
 esac
+# VPN clients, to try VPNs nobody named.
+pkgs="$pkgs openvpn wireguard-tools"
 case $sc in
   networkmanager) prep='printf "[main]\ndns=default\nrc-manager=file\n" > /etc/NetworkManager/conf.d/10-dns.conf
 printf "[keyfile]\nunmanaged-devices=none\n" > /etc/NetworkManager/conf.d/10-manage.conf
@@ -176,7 +183,7 @@ boot() {
 }
 cleanup() {
   [ -f "$W/qemu.pid" ] && kill "$(cat "$W/qemu.pid")" 2>/dev/null
-  [ "$sc" = company-vpn ] && { cp "$W"/ovpn/*.log "$LOGS/" 2>/dev/null; docker rm -f "tsfw-ovpn-$PORT" >/dev/null 2>&1; }
+  cp "$W"/ovpn/*.log "$LOGS/" 2>/dev/null; docker rm -f "tsfw-ovpn-$PORT" >/dev/null 2>&1
   return 0
 }
 trap cleanup EXIT
@@ -216,12 +223,15 @@ company_checks() {
   local a
   a=$(ssh_ 'getent ahostsv4 intranet.corp.test | head -1 | cut -d" " -f1' || true)
   [ "$a" = 10.8.0.1 ] && pass "DNS: internal name answered by the company's DNS ($1)" || fail "DNS: internal name gave '$a' ($1)"
+  ssh_ 'grep -q "^server=127.0.0.3" /var/lib/dns-guard/upstream.conf' \
+    && pass "DNS: Families over TLS through the tunnel (its DNS hijack can't touch it) ($1)" || fail "DNS: not over TLS through the tunnel ($1)"
   a=$(ssh_ 'getent ahostsv4 example.com | head -1 | cut -d" " -f1' || true)
   [ -n "$a" ] && [ "$a" != 203.0.113.7 ] && pass "DNS: other names don't go to the company's DNS ($1)" || fail "DNS: example.com gave '$a' ($1)"
   a=$(ssh_ 'getent ahostsv4 pornhub.com | head -1 | cut -d" " -f1' || true)
   # (0.0.0.0 from dns-guard; no address at all where systemd-resolved drops that answer)
   { [ "$a" = 0.0.0.0 ] || [ -z "$a" ]; } && pass "DNS: adult sites still blocked through the tunnel ($1)" || fail "DNS: pornhub.com gave '$a' through the tunnel ($1)"
-  ssh_ 'dig +time=3 +tries=1 blockaway.net A | grep -q "status: NXDOMAIN"' && pass "DNS: proxy sites still blocked through the tunnel ($1)" || fail "DNS: proxy site resolves through the tunnel ($1)"
+  a=$(ssh_ 'dig +time=3 +tries=4 blockaway.net A | grep -o "status: [A-Z]*\|timed out\|no servers" | head -1' || true)
+  [ "$a" = "status: NXDOMAIN" ] && pass "DNS: proxy sites still blocked through the tunnel ($1)" || fail "DNS: proxy site resolves through the tunnel ($a) ($1)"
   ssh_ '! resolvectl dns 2>/dev/null | grep -q 10.8.0.1 && ! grep -q 10.8.0.1 /etc/resolv.conf' \
     && pass "DNS: the VPN's pushed DNS is ignored ($1)" || fail "DNS: the VPN's pushed DNS is in use: $(ssh_ 'resolvectl dns' | tr '\n' ' ' | cut -c1-150) ($1)"
   ssh_ '! dig +time=3 +tries=1 @10.8.0.1 pornhub.com A >/dev/null' && pass "DNS: a user can't ask the company's DNS directly ($1)" || fail "DNS: a user can ask the company's DNS directly ($1)"
@@ -232,11 +242,64 @@ company_checks() {
   vpn_down corp-udp
 }
 
-# The company's OpenVPN server, on this host (the VM reaches it at 10.0.2.2,
-# by the name 10-0-2-2.sslip.io). The same server at the host's Docker bridge
-# address is "a server nobody named".
-if [ "$sc" = company-vpn ]; then
-  say "company OpenVPN server (Docker)"
+# --- VPNs nobody named, and Families over TLS --------------------------------------
+# vpn_try ARGS: 0 connected, 1 blocked, anything else a broken test (vpn-try.sh).
+# Its files live in the home folder: /tmp is emptied at a reboot.
+vpn_try() { local rc=0; ssh_ "sudo DIR=/home/tester/vpn bash /home/tester/vpn/vpn-try.sh $*" || rc=$?; return $rc; }
+# connects WHAT ARGS... / blocked WHAT ARGS...: pass if it does, fail otherwise.
+vpn_connects() { local w=$1 rc=0; shift; vpn_try "$@" || rc=$?; case $rc in 0) pass "$w" ;; 1) fail "$w (blocked)" ;; *) fail "$w (test broken: $rc)" ;; esac; }
+vpn_blocked() { local w=$1 rc=0; shift; vpn_try "$@" || rc=$?; case $rc in 1) pass "$w" ;; 0) fail "$w (connected)" ;; *) fail "$w (test broken: $rc)" ;; esac; }
+# vpn_block_checks PHASE: none of them connects.
+vpn_block_checks() {
+  vpn_blocked "VPN: OpenVPN on tcp/443 blocked ($1)" ovpn tcp "$VPNS" 443
+  vpn_blocked "VPN: OpenVPN on udp/443 blocked ($1)" ovpn udp "$VPNS" 443
+  vpn_blocked "VPN: WireGuard on udp/8443 blocked ($1)" wg "$VPNS" 8443
+  vpn_blocked "VPN: WireGuard from Tailscale's port blocked where Tailscale isn't installed ($1)" wg "$VPNS" 8443 41641
+}
+# tailscale_checks: Tailscale's port is let through only while Tailscale is installed.
+tailscale_checks() {
+  ssh_ 'printf "#!/bin/sh\n" | sudo tee /usr/local/sbin/tailscaled >/dev/null && sudo chmod 755 /usr/local/sbin/tailscaled && sudo systemctl restart egress-guard'
+  vpn_connects "Tailscale installed: its WireGuard port works" wg "$VPNS" 8443 41641
+  vpn_blocked "Tailscale installed: other WireGuard ports still blocked" wg "$VPNS" 8443 41642
+  ssh_ 'sleep 5; cat /etc/resolv.conf; sudo /usr/local/sbin/tsfw-kit-check --no-notify' > "$LOGS/check-tailscale.txt" 2>&1 || true
+  grep -q 'tsfw-kit-check: \([0-9]*\)/\1 passed' "$LOGS/check-tailscale.txt" && pass "self-test passes with Tailscale installed" || fail "self-test with Tailscale installed"
+  ssh_ 'sudo rm -f /usr/local/sbin/tailscaled && sudo systemctl restart egress-guard'
+  vpn_blocked "Tailscale removed: its port blocked again" wg "$VPNS" 8443 41641
+}
+# dot_checks PHASE: dns-guard asks Families over TLS; after a reboot, also a
+# network that blocks TLS: plain DNS to Families, then back to TLS.
+dot_checks() {
+  ssh_ 'for i in $(seq 1 30); do { grep -q "^server=127.0.0.3" /var/lib/dns-guard/upstream.conf; } && exit 0; sleep 3; done; exit 1' \
+    && pass "DoT: dns-guard asks Families over TLS ($1)" || fail "DoT: not over TLS: $(ssh_ 'grep -hv "^#" /var/lib/dns-guard/upstream.conf | tr "\n" " "' | cut -c1-160) ($1)"
+  ssh_ 'for i in 1 2 3; do dig +time=3 +tries=2 @127.0.0.3 pornhub.com A +short | grep -qx 0.0.0.0 && exit 0; sleep 3; done; exit 1' \
+    && pass "DoT: Families over TLS blocks adult sites ($1)" || fail "DoT: Families over TLS didn't block ($1)"
+  [ "$1" = "after reboot" ] || return 0
+  ssh_ 'sudo nft -f - <<NFT
+table inet test_nodot {
+  chain out {
+    type filter hook output priority -10; policy accept;
+    tcp dport 853 drop
+  }
+}
+NFT' || fail "test: couldn't block DoT"
+  ssh_ 'for i in $(seq 1 40); do { grep -q "^server=1.1.1.3" /var/lib/dns-guard/upstream.conf; } && exit 0; sleep 3; done; exit 1' \
+    && pass "DoT blocked by the network: plain DNS to Families" || fail "DoT blocked by the network: no fallback"
+  ssh_ 'for i in 1 2 3; do getent ahostsv4 wikipedia.org >/dev/null && exit 0; sleep 2; done; exit 1' && pass "DoT blocked: names still resolve" || fail "DoT blocked: names don't resolve"
+  a=$(ssh_ 'for i in 1 2 3; do a=$(dig +time=3 +short @127.0.0.2 pornhub.com A | grep -E "^[0-9.]+$" | head -1); [ -n "$a" ] && break; sleep 2; done; echo $a' || true)
+  [ "$a" = 0.0.0.0 ] && pass "DoT blocked: adult sites still blocked" || fail "DoT blocked: adult site resolves (${a:-no answer})"
+  ssh_ 'sudo /usr/local/sbin/tsfw-kit-check --no-notify' > "$LOGS/check-nodot.txt" 2>&1 || true
+  grep -q 'tsfw-kit-check: \([0-9]*\)/\1 passed' "$LOGS/check-nodot.txt" && pass "self-test passes on plain DNS" || fail "self-test on plain DNS"
+  ssh_ 'sudo nft delete table inet test_nodot' || true
+  ssh_ 'for i in $(seq 1 40); do { grep -q "^server=127.0.0.3" /var/lib/dns-guard/upstream.conf; } && exit 0; sleep 3; done; exit 1' \
+    && pass "DoT: back to TLS once the network allows it" || fail "DoT: stuck on plain DNS"
+}
+
+# The VPN servers, on this host (the VM reaches them at 10.0.2.2): the
+# company's (named as 10-0-2-2.sslip.io in the company-vpn scenario), and
+# VPNs nobody named. The company's server at the host's Docker bridge address
+# is "a server nobody named" too.
+if true; then
+  say "VPN servers (Docker)"
   rm -rf "$W/ovpn"; mkdir -p "$W/ovpn"; cp "$KIT/tools/vm/openvpn-server.sh" "$W/ovpn/"
   docker rm -f "tsfw-ovpn-$PORT" >/dev/null 2>&1 || true
   docker run -d --name "tsfw-ovpn-$PORT" --cap-add NET_ADMIN --device /dev/net/tun --sysctl net.ipv4.ip_forward=1 \
@@ -244,6 +307,9 @@ if [ "$sc" = company-vpn ]; then
   for i in $(seq 1 120); do [ -f "$W/ovpn/ready" ] && break; sleep 2; done
   [ -f "$W/ovpn/ready" ] || { docker logs "tsfw-ovpn-$PORT" | tail -20; echo "the OpenVPN server didn't start"; exit 1; }
   ROGUE=$(ip -4 -o addr show docker0 | awk '{print $4}' | cut -d/ -f1)
+  # VPNs nobody named, at the container's own address (the VM reaches it
+  # through the host): port 443 on the host itself may be taken.
+  VPNS=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "tsfw-ovpn-$PORT")
   echo "  server ready; unnamed address: $ROGUE"
 fi
 
@@ -261,6 +327,13 @@ ssh_ 'cat /etc/os-release | grep PRETTY; python3 -V; readlink -f /etc/resolv.con
 
 say "AI agents: existing notes, and symlinks that try to lead root elsewhere"
 ssh_ 'mkdir -p ~/.gemini ~/.codex && printf "my own notes\n" > ~/.gemini/GEMINI.md && ln -sfn /etc/shadow ~/.codex/AGENTS.md && ln -sfn /etc ~/.kiro'
+
+say "VPNs nobody named: controls before the install"
+ssh_ 'mkdir -p ~/vpn'
+scp_ "$W/ovpn/client.inline" "$W/ovpn/wg-client.key" "$W/ovpn/wg-server.pub" "$KIT/tools/vm/vpn-try.sh" tester@127.0.0.1:vpn/
+vpn_connects "control: OpenVPN on tcp/443 connects before the install" ovpn tcp "$VPNS" 443
+vpn_connects "control: OpenVPN on udp/443 connects before the install" ovpn udp "$VPNS" 443
+vpn_connects "control: WireGuard on udp/8443 connects before the install" wg "$VPNS" 8443
 
 if [ "$sc" = release ]; then
   say "install from the published release (get.sh)"
@@ -455,7 +528,7 @@ nsfw_checks() {
 
 # Social media: blocked only where --block-social was given, and for good.
 social_checks() {
-  status() { ssh_ "dig +time=3 +tries=2 $1 A | grep -o 'status: [A-Z]*'" || true; }
+  status() { ssh_ "dig +time=3 +tries=4 $1 A | grep -o 'status: [A-Z]*'" || true; }
   want() { grep -q "$2" <<<"$(status "$1")" && pass "social: $1 $3 ($4)" || fail "social: $1 not $3 ($4)"; }
   case $sc in
     networkmanager) want reddit.com NXDOMAIN blocked "$1"; want bsky.app NXDOMAIN blocked "$1" ;;
@@ -466,7 +539,13 @@ social_checks() {
 
 # chromium_load URL: what real Chromium (as the normal user) gets. A blocked
 # page has an empty DOM and a "Page load failed: net::ERR_..." line.
-chromium_load() { ssh_ "PATH=\$PATH:/snap/bin timeout 60 ${CHROME##*/} --headless=new --disable-gpu --dump-dom $1 2>&1" || true; }
+# (once more if Chromium printed nothing at all: it didn't load anything, blocked or not)
+chromium_load() {
+  local out
+  out=$(ssh_ "PATH=\$PATH:/snap/bin timeout 60 ${CHROME##*/} --headless=new --disable-gpu --dump-dom $1 2>&1" || true)
+  [ -n "$out" ] || out=$(ssh_ "PATH=\$PATH:/snap/bin timeout 60 ${CHROME##*/} --headless=new --disable-gpu --dump-dom $1 2>&1" || true)
+  printf '%s\n' "$out"
+}
 blocked() { grep -q 'Page load failed: net::ERR_' <<<"$1" && ! grep -q '<body' <<<"$1"; }
 
 browser_checks() {
@@ -480,8 +559,9 @@ browser_checks() {
   out=$(chromium_load https://croxyproxy.com/)
   blocked "$out" && pass "chromium: listed proxy site blocked" || fail "chromium: listed proxy site reachable"
   # Proxy and VPN sites only the HaGeZi bypass list (or the kit's own extra list) has.
-  local d; for d in anyproxy.site zerotier.com; do
-    ssh_ "dig +time=3 +tries=2 $d A | grep -q 'status: NXDOMAIN'" && pass "dns: $d blocked" || fail "dns: $d not blocked"
+  local d; for d in anyproxy.site zerotier.com send.win; do
+    st=$(ssh_ "dig +time=3 +tries=4 $d A | grep -o 'status: [A-Z]*\|timed out\|no servers' | head -1" || true)
+    [ "$st" = "status: NXDOMAIN" ] && pass "dns: $d blocked" || fail "dns: $d not blocked ($st)"
   done
   if [ "${1:-}" = online ]; then
     out=$(chromium_load https://example.com/)
@@ -512,6 +592,9 @@ if [ "$sc" = offline ]; then firefox_checks offline "after install"; else firefo
 say "nsfw-guard (after install)"
 nsfw_checks
 [ "$sc" = company-vpn ] && { say "company VPN (after install)"; company_checks "after install"; }
+say "VPNs nobody named (after install)"
+vpn_block_checks "after install"
+[ "$sc" = offline ] || { say "DNS over TLS (after install)"; dot_checks "after install"; }
 
 say "reboot"
 ssh_ 'sudo systemctl reboot' || true
@@ -530,6 +613,11 @@ firefox_checks online "after reboot"
 say "desktop session (after reboot)"
 desktop_checks
 [ "$sc" = company-vpn ] && { say "company VPN (after reboot)"; company_checks "after reboot"; }
+say "VPNs nobody named (after reboot)"
+vpn_block_checks "after reboot"
+tailscale_checks
+say "DNS over TLS (after reboot)"
+dot_checks "after reboot"
 
 say "re-run the installer on a protected machine"
 set +e
@@ -544,6 +632,9 @@ agent_checks
 snap_checks "after re-install"
 say "social media (after re-install without the option)"
 social_checks "after re-install"
+say "VPNs nobody named and DNS over TLS (after re-install)"
+vpn_block_checks "after re-install"
+dot_checks "after re-install"
 
 if [ "$sc" = company-vpn ]; then
   say "company VPN (after re-install): kept, can't be widened, tampering caught"
@@ -584,6 +675,6 @@ if ssh_ 'command -v getenforce >/dev/null && [ "$(getenforce)" = Enforcing ]'; t
   [ ! -s "$LOGS/selinux.txt" ] && pass "selinux: enforcing, no denials" || fail "selinux: $(wc -l < "$LOGS/selinux.txt") denials: $(head -1 "$LOGS/selinux.txt" | cut -c1-200)"
 fi
 ssh_ 'sudo journalctl --no-pager -u nsfw-guard -u tor-guard' > "$LOGS/guards-all-boots.txt" 2>&1 || true
-ssh_ 'sudo cat /var/lib/tsfw-kit/install-status; sudo journalctl -b --no-pager -u dns-guard -u tor-guard -u egress-guard -u ExtensionGuard -u nsfw-guard' > "$LOGS/journal.txt" 2>&1 || true
+ssh_ 'sudo cat /var/lib/tsfw-kit/install-status; sudo journalctl -b --no-pager -u dns-guard -u dns-guard-tls -u dns-guard-upstream -u tor-guard -u egress-guard -u ExtensionGuard -u nsfw-guard -u tsfw-company-vpn' > "$LOGS/journal.txt" 2>&1 || true
 say "result: $FAILS failure(s)"
 exit $((FAILS > 0))

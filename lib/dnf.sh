@@ -82,6 +82,9 @@ pkg_ensure() {
     say "  needed: ${missing[*]}"
     if [ -n "$GK_BUNDLE" ]; then
       say "  installing from the offline bundle ($GK_BUNDLE)"
+      # unbound's libraries are often installed already, older than the
+      # bundle's: bring them and what else uses them up to the bundle's version.
+      [[ " ${missing[*]} " == *" unbound "* ]] && _dnf_bundle upgrade unbound-libs python3-unbound unbound-anchor >/dev/null 2>&1 || true
       _dnf_bundle install "${missing[@]}" || for p in "${missing[@]}"; do _dnf_bundle install "$p" || true; done
     fi
     missing=(); for p in "${want[@]}"; do installed "$p" || missing+=("$p"); done
