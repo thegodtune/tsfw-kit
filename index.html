@@ -94,7 +94,7 @@ footer .wrap { display: flex; justify-content: space-between; gap: 16px; flex-wr
       tsfw-kit
     </a>
     <nav class="links" aria-label="Sections">
-      <a href="#why">Why</a><a href="#what">What it does</a><a href="#install">Install</a><a href="#companies">For companies</a><a href="#faq">FAQ</a>
+      <a href="#why">Why</a><a href="#what">What it does</a><a href="#install">Install</a><a href="#companies">For companies</a><a href="#apple">iPhone &amp; Mac</a><a href="#faq">FAQ</a>
       <a href="https://github.com/thegodtune/tsfw-kit">GitHub</a>
     </nav>
   </div>
@@ -245,6 +245,24 @@ sudo tsfw-kit/install.sh --bundle bundle</pre><button class="copy" data-copy="cm
           <li>Servers or DNS changed? IT sends a signed update (<code>--company-key</code> at install, then <code>--company-update</code>): no reinstall.</li>
           <li>The self-check reports any other exception.</li>
         </ul>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="apple">
+  <div class="wrap two">
+    <div>
+      <h2>iPhone, iPad and Mac</h2>
+      <p>Apple doesn't let anything like tsfw-kit run on an iPhone, but iOS and macOS have their own versions of most of its layers. The guide sets them up and locks them as far as Apple allows: filtered DNS for every app, Screen Time's adult-site filter with the kit's list of cloud browsers, no new apps without the passcode, and blurred explicit images.</p>
+      <p>The lock is the Screen Time passcode, so let someone you trust choose it and keep it. With a Mac for an hour, an iPhone can also be <em>supervised</em>: then the profile can't be removed and VPNs can't be added.</p>
+      <p><a href="https://github.com/thegodtune/tsfw-kit/blob/main/apple/README.md">Read the iPhone, iPad and Mac guide</a></p>
+    </div>
+    <div>
+      <div class="card" style="margin-top:6px">
+        <h3>The DNS profile</h3>
+        <p>Open this on the iPhone in Safari, tap Allow, then Settings → Profile Downloaded → Install. Every app's DNS then goes to Cloudflare Families over HTTPS.</p>
+        <p style="margin-top:12px"><a href="tsfw-kit.mobileconfig">tsfw-kit.mobileconfig</a></p>
       </div>
     </div>
   </div>
