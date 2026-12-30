@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>tsfw-kit: block pornography on Linux, at every layer</title>
-<meta name="description" content="tsfw-kit blocks pornography on Linux at every layer: browsers, DNS, network, Tor and files on disk. Free and open source, for Debian, Ubuntu, Fedora, Arch and openSUSE.">
+<meta name="description" content="tsfw-kit blocks pornography on Linux at every layer: browsers, DNS, network, Tor and files on disk. Free and open source, for Debian, Ubuntu, Linux Mint, Fedora, Arch and openSUSE.">
 <meta property="og:title" content="tsfw-kit">
 <meta property="og:description" content="Block pornography on Linux at every layer, in a way that takes real effort to undo. Free and open source.">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M16 2 4 7v8c0 7.5 5.1 13.4 12 15 6.9-1.6 12-7.5 12-15V7z' fill='%232f6f5e'/%3E%3Cpath d='m10.5 16 4 4 7-8' stroke='white' stroke-width='2.6' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
@@ -109,7 +109,7 @@ footer .wrap { display: flex; justify-content: space-between; gap: 16px; flex-wr
       <a class="btn primary" href="#install">Install it</a>
       <a class="btn ghost" href="https://github.com/thegodtune/tsfw-kit">View the source</a>
     </div>
-    <p class="badges">Debian 12, 13, 14 · Ubuntu 22.04, 24.04, 26.04 · Fedora 44, 45 · Arch Linux · openSUSE Leap 16.0, 16.1, Tumbleweed · MIT licence</p>
+    <p class="badges">Debian 12, 13, 14 · Ubuntu 22.04, 24.04, 26.04 · Linux Mint 21, 22, 27, LMDE 7 · Fedora 44, 45 · Arch Linux · openSUSE Leap 16.0, 16.1, Tumbleweed · MIT licence</p>
   </div>
 </div>
 
@@ -153,6 +153,7 @@ sudo bash get.sh</pre><button class="copy" data-copy="cmd-main">Copy</button></d
     <div class="tabs" role="tablist" aria-label="Operating system">
       <button class="tab" role="tab" aria-selected="true" aria-controls="p-debian" id="t-debian">Debian</button>
       <button class="tab" role="tab" aria-selected="false" aria-controls="p-ubuntu" id="t-ubuntu">Ubuntu</button>
+      <button class="tab" role="tab" aria-selected="false" aria-controls="p-mint" id="t-mint">Linux Mint</button>
       <button class="tab" role="tab" aria-selected="false" aria-controls="p-fedora" id="t-fedora">Fedora</button>
       <button class="tab" role="tab" aria-selected="false" aria-controls="p-arch" id="t-arch">Arch Linux</button>
       <button class="tab" role="tab" aria-selected="false" aria-controls="p-opensuse" id="t-opensuse">openSUSE</button>
@@ -178,6 +179,18 @@ sudo bash get.sh</pre><button class="copy" data-copy="cmd-ubuntu">Copy</button><
       <ul>
         <li>Ubuntu's Firefox and Chromium are snaps: they get the policies and are kept (only from the Snap Store; a sideloaded copy is removed).</li>
         <li>An offline bundle is available. A snap can't go in a bundle, so a machine with no Firefox needs a connection to get it.</li>
+      </ul>
+    </div>
+
+    <div class="panel" role="tabpanel" id="p-mint" aria-labelledby="t-mint" hidden>
+      <h3>Linux Mint</h3>
+      <p class="versions">21.x, 22.x and 27; LMDE 7</p>
+      <div class="codebox"><pre id="cmd-mint">curl -fsSL https://github.com/thegodtune/tsfw-kit/releases/latest/download/get.sh -o get.sh
+sudo bash get.sh</pre><button class="copy" data-copy="cmd-mint">Copy</button></div>
+      <ul>
+        <li>Mint's own Firefox and Chromium get the policies; any other browser is stopped and removed.</li>
+        <li>Uses the offline bundle of the Ubuntu or Debian release Mint is built on.</li>
+        <li>Mint sets up Timeshift: restoring a snapshot from before the install would bring the machine back without tsfw-kit, so keep the admin password with someone you trust.</li>
       </ul>
     </div>
 
