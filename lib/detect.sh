@@ -11,6 +11,8 @@ detect_os() {
   GK_OS_VERSION=${VERSION_ID:-}
   # Arch is a rolling release: no version, only "rolling".
   [ -z "$GK_OS_VERSION" ] && [ "$GK_OS_ID" = arch ] && GK_OS_VERSION=rolling
+  # So is Tumbleweed: its VERSION_ID is the snapshot's date.
+  [ "$GK_OS_ID" = opensuse-tumbleweed ] && GK_OS_VERSION=rolling
   # Debian testing has no VERSION_ID; derive it from the codename.
   if [ -z "$GK_OS_VERSION" ]; then
     case "$GK_OS_CODENAME" in
@@ -76,10 +78,10 @@ def package_files(pkg):
 managed, found = set(), {}
 # Each browser: (name, packages, executable names, fallback paths)
 for name, pkgs, exes, fallbacks in [
-    ("chromium", ["chromium", "chromium-browser"], {"chromium", "chromium-browser"},
+    ("chromium", ["chromium", "chromium-browser"], {"chromium", "chromium-browser", "chrome"},
      ["/usr/lib/chromium/chromium", "/usr/lib/chromium-browser/chromium-browser",
-      "/usr/lib64/chromium-browser/chromium-browser"]),
-    ("firefox", ["firefox-esr", "firefox"], {"firefox-esr", "firefox", "firefox-bin"},
+      "/usr/lib64/chromium-browser/chromium-browser", "/usr/lib64/chromium/chromium"]),
+    ("firefox", ["firefox-esr", "firefox", "MozillaFirefox"], {"firefox-esr", "firefox", "firefox-bin"},
      ["/usr/lib/firefox-esr/firefox-esr", "/usr/lib/firefox/firefox", "/usr/lib64/firefox/firefox"]),
     ("epiphany", ["epiphany-browser", "epiphany"], {"epiphany"}, ["/usr/bin/epiphany"]),
 ]:

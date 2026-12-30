@@ -1,16 +1,46 @@
 #!/bin/bash
 # Builds the offline bundles, one per OS version, in clean containers:
-#   tools/build-bundle.sh [12 13 14 ubuntu-22.04 ubuntu-24.04 ubuntu-26.04 fedora-44 fedora-45]
+#   tools/build-bundle.sh [12 13 14 ubuntu-22.04 ubuntu-24.04 ubuntu-26.04 fedora-44 fedora-45
+#                          opensuse-leap-16.0 opensuse-leap-16.1]
 #     -> dist/tsfw-kit-bundle-debianN-amd64.tar, dist/tsfw-kit-bundle-ubuntuNN.NN-amd64.tar,
-#        dist/tsfw-kit-bundle-fedoraNN-amd64.tar
+#        dist/tsfw-kit-bundle-fedoraNN-amd64.tar, dist/tsfw-kit-bundle-opensuse-leapNN.N-amd64.tar
 # Each holds every .deb the installer may need (with the dependencies a minimal
 # system lacks) and the Python wheels for nsfw-guard on that version's Python.
 # (Ubuntu's browsers are snaps, which a bundle can't carry.) Fedora's is a dnf
-# repository (rpms/), with RPM Fusion's ffmpeg and its release package.
+# repository (rpms/), with RPM Fusion's ffmpeg and its release package;
+# openSUSE Leap's too, with Packman's ffmpeg. (No bundle for rolling releases:
+# Arch, Tumbleweed.)
 set -euo pipefail
 KIT="$(cd "$(dirname "$0")/.." && pwd)"; OUT="$KIT/dist"; mkdir -p "$OUT"
 BASE="nftables dnsmasq-base unbound bind9-dnsutils python3 python3-venv e2fsprogs ca-certificates ffmpeg"
-[ $# -gt 0 ] || set -- 12 13 14 ubuntu-22.04 ubuntu-24.04 ubuntu-26.04 fedora-44 fedora-45
+[ $# -gt 0 ] || set -- 12 13 14 ubuntu-22.04 ubuntu-24.04 ubuntu-26.04 fedora-44 fedora-45 opensuse-leap-16.0 opensuse-leap-16.1
+
+opensuse_bundle() {
+  local n=${1#opensuse-leap-} id=opensuse-leap${1#opensuse-leap-}
+  echo "== $1 (opensuse/leap:$n)"
+  docker run --rm -e N="$n" -e ID="$id" -e V="$1" -v "$OUT:/out" -v "$KIT/components/nsfw-guard/requirements.txt:/req.txt:ro" "opensuse/leap:$n" bash -ec '
+    zypper -n -q --gpg-auto-import-keys in -y --no-recommends python3 tar findutils createrepo_c >/dev/null
+    PKGS="nftables dnsmasq unbound bind-utils python3 e2fsprogs ca-certificates MozillaFirefox policycoreutils-python-utils
+          ffmpeg-7 libavcodec61 libavformat61 libavutil59 libswscale8 libswresample5 libavfilter10 libavdevice61 libpostproc58"
+    # Resolved into an empty root, so every dependency is downloaded, installed
+    # in this image or not (as for Debian and Fedora).
+    # (The image gets its repositories from a service, which the root lacks: added directly.)
+    mkdir -p /r /b/rpms /b/wheels
+    zypper -n -q --root /r ar -f "http://cdn.opensuse.org/distribution/leap/$N/repo/oss/x86_64" repo-oss >/dev/null
+    zypper -n -q --root /r ar -f -p 90 "https://ftp.gwdg.de/pub/linux/misc/packman/suse/openSUSE_Leap_$N/Essentials" packman-essentials >/dev/null
+    zypper -n -q --root /r --releasever "$N" --gpg-auto-import-keys refresh >/dev/null
+    zypper -n -q --root /r --releasever "$N" --gpg-auto-import-keys install -y --download-only --no-recommends --allow-vendor-change $PKGS >/dev/null
+    find /r/var/cache/zypp/packages -name "*.rpm" -exec cp {} /b/rpms/ \;
+    ls /b/rpms/ffmpeg-7-*pm*.rpm >/dev/null   # (from Packman, not openSUSE)
+    createrepo_c -q /b/rpms
+    python3 -m venv /v
+    /v/bin/pip download -q -d /b/wheels -r /req.txt 2>/dev/null || /v/bin/pip download -q -d /b/wheels nudenet==3.4.2
+    python3 -c "import json,platform; json.dump({\"os\": \"$V\", \"python\": platform.python_version()}, open(\"/b/meta.json\",\"w\"))"
+    tar -cf /out/tsfw-kit-bundle-$ID-amd64.tar -C /b .
+    chown $(stat -c %u:%g /out) /out/tsfw-kit-bundle-$ID-amd64.tar
+    echo "   $(ls /b/rpms/*.rpm | wc -l) rpms, $(ls /b/wheels | wc -l) wheels, python $(python3 -V)"'
+  ls -la "$OUT/tsfw-kit-bundle-$id-amd64.tar"
+}
 
 fedora_bundle() {
   local n=${1#fedora-} id=fedora${1#fedora-}
@@ -35,7 +65,7 @@ fedora_bundle() {
 }
 
 for v in "$@"; do
-  case $v in fedora-*) fedora_bundle "$v"; continue ;; esac
+  case $v in fedora-*) fedora_bundle "$v"; continue ;; opensuse-leap-*) opensuse_bundle "$v"; continue ;; esac
   case $v in
     12) img=debian:bookworm; id=debian12 ;; 13) img=debian:trixie; id=debian13 ;; 14) img=debian:forky; id=debian14 ;;
     ubuntu-*) img=ubuntu:${v#ubuntu-}; id=ubuntu${v#ubuntu-} ;;

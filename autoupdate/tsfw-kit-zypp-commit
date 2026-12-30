@@ -1,0 +1,31 @@
+#!/usr/bin/python3 -I
+# tsfw-kit: a zypp commit plugin. After every zypper (or YaST) transaction,
+# start the check that the blocking setup still works. It speaks libzypp's
+# plugin protocol: a frame (command line, headers, blank line, body, NUL) in,
+# a frame out, until PLUGINEND.
+import subprocess
+import sys
+
+inp, out = sys.stdin.buffer, sys.stdout.buffer
+
+
+def frames():
+    buf = b""
+    while True:
+        chunk = inp.read1(4096) if hasattr(inp, "read1") else inp.read(1)
+        if not chunk:
+            return
+        buf += chunk
+        while b"\0" in buf:
+            frame, buf = buf.split(b"\0", 1)
+            yield frame.lstrip(b"\n").split(b"\n", 1)[0].strip().decode(errors="replace")
+
+
+for command in frames():
+    if command == "COMMITEND":
+        subprocess.run(["systemctl", "--no-block", "start", "tsfw-kit-check.service"],
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    out.write(b"ACK\n\n\0")
+    out.flush()
+    if command == "PLUGINEND":
+        break

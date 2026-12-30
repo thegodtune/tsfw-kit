@@ -3,7 +3,8 @@
 # install, Chromium obeying the policies, a reboot, and a re-install.
 #
 #   tools/vm-test.sh OS SCENARIO
-#   OS: 12|13|14 (Debian), ubuntu-22.04|ubuntu-24.04|ubuntu-26.04, fedora-44|fedora-45, arch
+#   OS: 12|13|14 (Debian), ubuntu-22.04|ubuntu-24.04|ubuntu-26.04, fedora-44|fedora-45, arch,
+#       opensuse-leap-16.0|opensuse-leap-16.1, opensuse-tumbleweed
 #   SCENARIO:
 #     offline         plain DNS; the VM has no internet during the install, so
 #                     everything comes from the bundle (tools/build-bundle.sh)
@@ -39,19 +40,24 @@ case $v in
             img=${d/dl.fedoraproject.org/download.fedoraproject.org}/$(curl -fsSL --retry 3 "$d/" | grep -oE 'Fedora-Cloud-Base-Generic-[^"]*x86_64\.qcow2' | sort -V | tail -1) ;;
   # Arch's cloud image is rebuilt every few days; the test brings it up to date.
   arch) img=https://geo.mirror.pkgbuild.com/images/latest/Arch-Linux-x86_64-cloudimg.qcow2 ;;
+  opensuse-leap-*) img=https://download.opensuse.org/distribution/leap/${v#opensuse-leap-}/appliances/Leap-${v#opensuse-leap-}-Minimal-VM.x86_64-Cloud.qcow2 ;;
+  # Tumbleweed's image is rebuilt with every snapshot; installs bring it up to date.
+  opensuse-tumbleweed) img=https://download.opensuse.org/tumbleweed/appliances/openSUSE-Tumbleweed-Minimal-VM.x86_64-Cloud.qcow2 ;;
   *) echo "unknown OS $v"; exit 64 ;;
 esac
 case $v in
   arch) distro="Arch Linux"; bid="archrolling" ;;
   ubuntu-*) distro="Ubuntu ${v#ubuntu-}"; bid="ubuntu${v#ubuntu-}" ;;
   fedora-*) distro="Fedora ${v#fedora-}"; bid="fedora${v#fedora-}" ;;
+  opensuse-leap-*) distro="openSUSE Leap ${v#opensuse-leap-}"; bid="opensuse-leap${v#opensuse-leap-}" ;;
+  opensuse-tumbleweed) distro="openSUSE Tumbleweed"; bid="opensuse-tumbleweedrolling" ;;
   *) distro="Debian $v"; bid="debian$v" ;;
 esac
 # Each OS's browser commands (Ubuntu's are snaps; Fedora's Chromium is chromium-browser).
 case $v in
   ubuntu-*) CHROME=/snap/bin/chromium; FX=/snap/bin/firefox ;;
   fedora-*) CHROME=chromium-browser; FX=firefox ;;
-  arch) CHROME=chromium; FX=firefox ;;
+  arch|opensuse-*) CHROME=chromium; FX=firefox ;;
   *) CHROME=chromium; FX=firefox-esr ;;
 esac
 W="$KIT/vm-work/$v-$sc"; LOGS="$KIT/vm-logs/$v-$sc"; mkdir -p "$W" "$LOGS" "$KIT/vm-work/images"
@@ -95,6 +101,7 @@ case $v in
   ubuntu-*) pkgs="snapd"; snaps="snap wait system seed.loaded; snap install firefox; snap install chromium" ;;
   fedora-*) pkgs="chromium firefox"; snaps=":" ;;
   arch) pkgs="sudo chromium firefox"; snaps=":" ;;
+  opensuse-*) pkgs="chromium MozillaFirefox"; snaps=":" ;;
   *) pkgs="chromium firefox-esr"; snaps=":" ;;
 esac
 # For the desktop checks: a virtual screen, and Firefox from mozilla.org in the
@@ -102,16 +109,17 @@ esac
 case $v in
   fedora-*) desktop='dnf -y -q install xorg-x11-server-Xvfb gtk3 alsa-lib dbus-glib libX11-xcb xz >/dev/null' ;;
   arch) desktop=':' ;;   # in the packages below
+  opensuse-*) desktop='zypper -n -q in -y --no-recommends xorg-x11-server-Xvfb libgtk-3-0 libasound2 libdbus-glib-1-2 libX11-xcb1 xz >/dev/null' ;;
   *) desktop='apt-get install -y -qq xvfb libgtk-3-0t64 libasound2t64 libdbus-glib-1-2 libx11-xcb1 >/dev/null 2>&1 || apt-get install -y -qq xvfb libgtk-3-0 libasound2 libdbus-glib-1-2 libx11-xcb1 >/dev/null' ;;
 esac
 desktop="$desktop
 mkdir -p /home/tester/apps && curl -fsSL --retry 5 --retry-all-errors \"https://download.mozilla.org/?product=firefox-latest-ssl&os=linux64&lang=en-US\" -o /tmp/ff.tar.xz && tar -xf /tmp/ff.tar.xz -C /home/tester/apps && chown -R tester: /home/tester/apps"
 
 case $sc in
-  networkmanager) case $v in fedora-*) pkgs="$pkgs NetworkManager" ;; arch) pkgs="$pkgs networkmanager" ;; *) pkgs="$pkgs network-manager" ;; esac ;;
+  networkmanager) case $v in fedora-*|opensuse-*) pkgs="$pkgs NetworkManager" ;; arch) pkgs="$pkgs networkmanager" ;; *) pkgs="$pkgs network-manager" ;; esac ;;
   resolved|upgrade) [ "$v" = arch ] || pkgs="$pkgs systemd-resolved" ;;   # part of systemd on Arch
   # The company's laptop image: NetworkManager with its OpenVPN plugin.
-  company-vpn) case $v in fedora-*) pkgs="$pkgs NetworkManager NetworkManager-openvpn systemd-resolved" ;;
+  company-vpn) case $v in fedora-*|opensuse-*) pkgs="$pkgs NetworkManager NetworkManager-openvpn systemd-resolved" ;;
                           arch) pkgs="$pkgs networkmanager networkmanager-openvpn" ;;
                           *) pkgs="$pkgs network-manager network-manager-openvpn systemd-resolved" ;; esac ;;
 esac
@@ -458,6 +466,26 @@ pacman_checks() {
     && pass "pacman: tor-guard removed Tor installed around the hook" || fail "pacman: Tor still installed"
 }
 
+# openSUSE: zypper's locks refuse Tor and unfiltered browsers; Tor put in
+# with rpm -i is removed by tor-guard; a removed lock is caught by the
+# self-test; the commit plugin runs the self-test after a transaction.
+zypper_checks() {
+  case $v in opensuse-*) ;; *) return 0 ;; esac
+  [ "$sc" = offline ] && return 0   # (nothing to install from, offline)
+  ssh_ 'sudo zypper -n in -y tor >/dev/null 2>&1; ! rpm -q tor >/dev/null' && pass "zypper: Tor refused" || fail "zypper: Tor installed"
+  ssh_ 'sudo zypper -n in -y --force-resolution qutebrowser >/dev/null 2>&1; ! rpm -q qutebrowser >/dev/null' \
+    && pass "zypper: an unfiltered browser refused" || fail "zypper: an unfiltered browser installed"
+  ssh_ 'since=$(date +%s); sleep 1; sudo zypper -n in -y --no-recommends nano >/dev/null 2>&1
+        for i in $(seq 1 30); do sudo journalctl -u tsfw-kit-check.service --since "@$since" -o cat | grep -q "^Starting" && exit 0; sleep 2; done; exit 1' \
+    && pass "zypper: the self-test runs after a transaction" || fail "zypper: no self-test after a transaction"
+  ssh_ 'cd /tmp && sudo zypper -n -q download tor >/dev/null 2>&1; f=$(sudo find /var/cache/zypp/packages -name "tor-[0-9]*.rpm" | head -1); [ -n "$f" ] && sudo rpm -i --nodeps "$f" 2>/dev/null; rpm -q tor >/dev/null && echo "(Tor got in with rpm -i)"' || true
+  ssh_ 'for i in $(seq 1 24); do rpm -q tor >/dev/null 2>&1 || exit 0; sleep 5; done; exit 1' \
+    && pass "zypper: tor-guard removed Tor installed with rpm -i" || fail "zypper: Tor still installed"
+  ssh_ 'sudo zypper -n -q removelock tor >/dev/null; sudo /usr/local/sbin/tsfw-kit-check --no-notify' > "$LOGS/check-nolock.txt" 2>&1 || true
+  grep -q 'FAIL.*zypper locks' "$LOGS/check-nolock.txt" && pass "zypper: self-test catches a removed lock" || fail "zypper: self-test missed a removed lock"
+  ssh_ 'sudo zypper -n -q addlock tor >/dev/null'
+}
+
 snap_checks() {
   case $v in ubuntu-*) ;; *) return 0 ;; esac
   ssh_ 'snap list firefox chromium >/dev/null' && pass "snaps: Firefox and Chromium still installed ($1)" || fail "snaps: a managed snap was removed ($1)"
@@ -592,6 +620,7 @@ ssh_ "bash -c 'set -uo pipefail; . /opt/tsfw-kit/lib/common.sh && social_groups 
 
 snap_checks "after install"
 pacman_checks
+zypper_checks
 
 say "browser (after install)"
 if [ "$sc" = offline ]; then browser_checks offline; else browser_checks online; fi
@@ -609,6 +638,7 @@ ssh_ 'sudo systemctl reboot' || true
 sleep 15; wait_ssh; sleep 20
 ssh_ 'sudo /usr/local/sbin/tsfw-kit-check --no-notify' | tee "$LOGS/after-reboot.txt" || true
 grep -q 'tsfw-kit-check: \([0-9]*\)/\1 passed' "$LOGS/after-reboot.txt" && pass "all checks pass after reboot" || fail "checks after reboot"
+ssh_ 'systemctl is-enabled nftables firewalld 2>&1; sudo nft list tables; sudo journalctl -b --no-pager -o short-monotonic -u nftables -u firewalld -u egress-guard' > "$LOGS/nft-boot.txt" 2>&1 || true
 cyc=$(ssh_ 'sudo journalctl -b -o cat | grep -c "ordering cycle"' || true)
 [ "${cyc:-0}" = 0 ] && pass "no boot ordering cycles" || fail "boot ordering cycle ($cyc)"
 if [ "$sc" = networkmanager ]; then
