@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>tsfw-kit: block pornography on Linux, at every layer</title>
-<meta name="description" content="tsfw-kit blocks pornography on Linux at every layer: browsers, DNS, network, Tor and files on disk. Free and open source, for Debian, Ubuntu, Fedora and Arch.">
+<meta name="description" content="tsfw-kit blocks pornography on Linux at every layer: browsers, DNS, network, Tor and files on disk. Free and open source, for Debian, Ubuntu, Fedora, Arch and openSUSE.">
 <meta property="og:title" content="tsfw-kit">
 <meta property="og:description" content="Block pornography on Linux at every layer, in a way that takes real effort to undo. Free and open source.">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M16 2 4 7v8c0 7.5 5.1 13.4 12 15 6.9-1.6 12-7.5 12-15V7z' fill='%232f6f5e'/%3E%3Cpath d='m10.5 16 4 4 7-8' stroke='white' stroke-width='2.6' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
@@ -109,7 +109,7 @@ footer .wrap { display: flex; justify-content: space-between; gap: 16px; flex-wr
       <a class="btn primary" href="#install">Install it</a>
       <a class="btn ghost" href="https://github.com/thegodtune/tsfw-kit">View the source</a>
     </div>
-    <p class="badges">Debian 12, 13, 14 · Ubuntu 22.04, 24.04, 26.04 · Fedora 44, 45 · Arch Linux · MIT licence</p>
+    <p class="badges">Debian 12, 13, 14 · Ubuntu 22.04, 24.04, 26.04 · Fedora 44, 45 · Arch Linux · openSUSE Leap 16.0, 16.1, Tumbleweed · MIT licence</p>
   </div>
 </div>
 
@@ -155,6 +155,7 @@ sudo bash get.sh</pre><button class="copy" data-copy="cmd-main">Copy</button></d
       <button class="tab" role="tab" aria-selected="false" aria-controls="p-ubuntu" id="t-ubuntu">Ubuntu</button>
       <button class="tab" role="tab" aria-selected="false" aria-controls="p-fedora" id="t-fedora">Fedora</button>
       <button class="tab" role="tab" aria-selected="false" aria-controls="p-arch" id="t-arch">Arch Linux</button>
+      <button class="tab" role="tab" aria-selected="false" aria-controls="p-opensuse" id="t-opensuse">openSUSE</button>
       <button class="tab" role="tab" aria-selected="false" aria-controls="p-offline" id="t-offline">Offline</button>
     </div>
 
@@ -201,6 +202,18 @@ sudo bash get.sh</pre><button class="copy" data-copy="cmd-arch">Copy</button></d
         <li>Packages come with pacman, and the AUR is covered by the package block too.</li>
         <li>Needs a connection to install (no offline bundle: Arch doesn't support installing packages older or newer than the rest of the system). Once installed, everything works offline.</li>
         <li>If the package lists are out of date, the installer updates the system first (<code>pacman -Syu</code>). If that updates the kernel, restart and run it again.</li>
+      </ul>
+    </div>
+
+    <div class="panel" role="tabpanel" id="p-opensuse" aria-labelledby="t-opensuse" hidden>
+      <h3>openSUSE</h3>
+      <p class="versions">Leap 16.0 and 16.1, Tumbleweed</p>
+      <div class="codebox"><pre id="cmd-opensuse">curl -fsSL https://github.com/thegodtune/tsfw-kit/releases/latest/download/get.sh -o get.sh
+sudo bash get.sh</pre><button class="copy" data-copy="cmd-opensuse">Copy</button></div>
+      <ul>
+        <li>Packages come with zypper. Unfiltered browsers and Tor are blocked with zypper package locks, which YaST obeys too. SELinux stays enforcing.</li>
+        <li>The installer adds Packman Essentials for a full ffmpeg: openSUSE's own build can't read most phone and downloaded videos, so they'd go unchecked.</li>
+        <li>Leap: an offline bundle is available. Tumbleweed is rolling, so like Arch it needs a connection to install; once installed, everything works offline.</li>
       </ul>
     </div>
 
