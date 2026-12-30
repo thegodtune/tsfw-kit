@@ -28,6 +28,15 @@ mod_apt_pin() {
   config_add_component zypper-locks
 }
 
+# openSUSE's soft-reboot-cleanup flushes every nftables table at boot:
+# egress-guard is loaded again after it (system/soft-reboot-cleanup-tsfw-kit.conf).
+os_egress_guard() {
+  [ -f /usr/lib/systemd/system/soft-reboot-cleanup.service ] || return 0
+  put "$KIT/system/soft-reboot-cleanup-tsfw-kit.conf" /etc/systemd/system/soft-reboot-cleanup.service.d/90-tsfw-kit.conf
+  systemctl daemon-reload
+  config_add_component soft-reboot-cleanup
+}
+
 # The apt hook's counterpart: the self-check after every zypper transaction
 # (a libzypp commit plugin, also run by YaST).
 os_pkg_hook() {

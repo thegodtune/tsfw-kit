@@ -317,6 +317,7 @@ def checks(cfg):
         "apt-pin": [("system/apt-pin", "/etc/apt/preferences.d/no-unfiltered-browsers")],
         "dnf-exclude": [("system/dnf-exclude.conf", "/etc/dnf/libdnf5.conf.d/90-tsfw-kit.conf")],
         "pacman-hook": [("system/pacman-block.hook", "/usr/share/libalpm/hooks/00-tsfw-kit-block.hook")],
+        "soft-reboot-cleanup": [("system/soft-reboot-cleanup-tsfw-kit.conf", "/etc/systemd/system/soft-reboot-cleanup.service.d/90-tsfw-kit.conf")],
         "nsfw-guard": [("components/nsfw-guard/guard.py", "/opt/nsfw-guard/guard.py"),
                        ("components/nsfw-guard/classifier.py", "/opt/nsfw-guard/classifier.py")],
         "extension-guard": [("components/extension-guard/extension-ids.json", "/opt/extension-guard/extension-ids.json")],

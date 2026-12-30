@@ -92,6 +92,7 @@ mod_egress_guard() {
   nft -c -f /etc/egress-guard.nft
   systemctl daemon-reload
   systemctl reenable egress-guard >/dev/null 2>&1   # its [Install] target moved to sysinit.target
+  declare -F os_egress_guard >/dev/null && os_egress_guard
   systemctl restart egress-guard
   config_add_component egress-guard
 }
