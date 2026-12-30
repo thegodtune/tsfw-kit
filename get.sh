@@ -10,7 +10,7 @@ REPO=thegodtune/tsfw-kit
 BASE="https://github.com/$REPO/releases/latest/download"
 # Offline bundles (.debs + Python wheels) change rarely, so they live in their
 # own release; the kit release's SHA256SUMS still covers them.
-BUNDLES="https://github.com/$REPO/releases/download/bundles-3"
+BUNDLES="https://github.com/$REPO/releases/download/bundles-4"
 [ "$(id -u)" = 0 ] || { echo "Run with sudo: sudo bash $0 $*"; exit 1; }
 . /etc/os-release
 ver=${VERSION_ID:-}
