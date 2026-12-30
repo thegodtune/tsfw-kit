@@ -638,6 +638,7 @@ ssh_ 'sudo systemctl reboot' || true
 sleep 15; wait_ssh; sleep 20
 ssh_ 'sudo /usr/local/sbin/tsfw-kit-check --no-notify' | tee "$LOGS/after-reboot.txt" || true
 grep -q 'tsfw-kit-check: \([0-9]*\)/\1 passed' "$LOGS/after-reboot.txt" && pass "all checks pass after reboot" || fail "checks after reboot"
+ssh_ 'systemctl is-enabled nftables firewalld 2>&1; sudo nft list tables; sudo journalctl -b --no-pager -o short-monotonic -u nftables -u firewalld -u egress-guard' > "$LOGS/nft-boot.txt" 2>&1 || true
 cyc=$(ssh_ 'sudo journalctl -b -o cat | grep -c "ordering cycle"' || true)
 [ "${cyc:-0}" = 0 ] && pass "no boot ordering cycles" || fail "boot ordering cycle ($cyc)"
 if [ "$sc" = networkmanager ]; then

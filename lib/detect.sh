@@ -78,7 +78,7 @@ def package_files(pkg):
 managed, found = set(), {}
 # Each browser: (name, packages, executable names, fallback paths)
 for name, pkgs, exes, fallbacks in [
-    ("chromium", ["chromium", "chromium-browser"], {"chromium", "chromium-browser"},
+    ("chromium", ["chromium", "chromium-browser"], {"chromium", "chromium-browser", "chrome"},
      ["/usr/lib/chromium/chromium", "/usr/lib/chromium-browser/chromium-browser",
       "/usr/lib64/chromium-browser/chromium-browser", "/usr/lib64/chromium/chromium"]),
     ("firefox", ["firefox-esr", "firefox", "MozillaFirefox"], {"firefox-esr", "firefox", "firefox-bin"},
