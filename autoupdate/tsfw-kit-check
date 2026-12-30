@@ -352,7 +352,22 @@ def notify(user, body):
              "tsfw-kit", "0", "dialog-warning", "tsfw-kit", body, "[]", "{}", "15000"], timeout=10)
 
 
+def wait_for_installer(limit=1800):
+    """A running installer rewrites what we check; wait until it's done (its own
+    self-test, our parent, doesn't wait). Never longer than limit: then check anyway."""
+    end = time.time() + limit
+    while time.time() < end:
+        try:
+            pid = int((read("/run/tsfw-kit-installing") or b"").strip())
+        except ValueError:
+            return
+        if pid == os.getppid() or not os.path.exists(f"/proc/{pid}"):
+            return
+        time.sleep(5)
+
+
 def main():
+    wait_for_installer()
     cfg = load(os.path.join(ETC, "config.json"), {})
     os.makedirs(STATE, mode=0o755, exist_ok=True)
     results, is_online = checks(cfg)

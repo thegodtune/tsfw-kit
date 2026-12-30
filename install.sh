@@ -163,6 +163,9 @@ if [ $YES = 0 ]; then
   [ "$answer" = YES ] || { echo "Nothing was changed."; exit 1; }
 fi
 
+# Checks started meanwhile (the apt hook fires during "packages") wait for us:
+# mid-install, kit folders and agent files are briefly missing.
+echo $$ > /run/tsfw-kit-installing; trap 'rm -f /run/tsfw-kit-installing' EXIT
 migrate_guard_kit   # a machine set up before the rename
 install -d -m 755 "$GK_ETC" "$GK_STATE"
 : > "$GK_STATUS"
