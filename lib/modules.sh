@@ -115,7 +115,7 @@ new = [l for l in block if tuple(l.split()[1:]) not in have]
 if new:
     out += [B] + new + [E]
 open(sys.argv[2], "w").write("\n".join(out) + "\n")
-print(f"  {len(new)} adult domains")
+print(f"  {len(new)} adult domains" if new else f"  all {len(block)} adult domains already in /etc/hosts")
 PY
   # /etc/hosts may be a bind mount (containers): write in place.
   unlock /etc/hosts; cat "$tmp" > /etc/hosts; rm -f "$tmp"

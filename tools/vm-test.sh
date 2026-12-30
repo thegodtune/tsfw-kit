@@ -4,7 +4,9 @@
 #
 #   tools/vm-test.sh OS SCENARIO
 #   OS: 12|13|14 (Debian), ubuntu-22.04|ubuntu-24.04|ubuntu-26.04, fedora-44|fedora-45, arch,
-#       opensuse-leap-16.0|opensuse-leap-16.1, opensuse-tumbleweed
+#       opensuse-leap-16.0|opensuse-leap-16.1, opensuse-tumbleweed,
+#       mint-21.3|mint-22.3|mint-27, lmde-7 (Linux Mint: built from its base's cloud
+#       image plus Mint's repository, as Mint itself is)
 #   SCENARIO:
 #     offline         plain DNS; the VM has no internet during the install, so
 #                     everything comes from the bundle (tools/build-bundle.sh)
@@ -30,11 +32,16 @@
 set -euo pipefail
 KIT="$(cd "$(dirname "$0")/.." && pwd)"
 v=$1; sc=$2
+# Linux Mint has no cloud images: the image of the release it's built on.
 case $v in
+  mint-21*) b=ubuntu-22.04; mint=virginia ;; mint-22*) b=ubuntu-24.04; mint=zena ;;
+  mint-27) b=ubuntu-26.04; mint=adrien ;; lmde-7) b=13; mint=gigi ;; *) b=$v; mint="" ;;
+esac
+case $b in
   12) img=https://cloud.debian.org/images/cloud/bookworm/latest/debian-12-genericcloud-amd64.qcow2 ;;
   13) img=https://cloud.debian.org/images/cloud/trixie/latest/debian-13-genericcloud-amd64.qcow2 ;;
   14) img=https://cloud.debian.org/images/cloud/forky/daily/latest/debian-14-genericcloud-amd64-daily.qcow2 ;;
-  ubuntu-*) img=https://cloud-images.ubuntu.com/releases/${v#ubuntu-}/release/${v}-server-cloudimg-amd64.img ;;
+  ubuntu-*) img=https://cloud-images.ubuntu.com/releases/${b#ubuntu-}/release/${b}-server-cloudimg-amd64.img ;;
   fedora-*) d=https://dl.fedoraproject.org/pub/fedora/linux/releases/${v#fedora-}/Cloud/x86_64/images
             # The listing from the master server, the image from a mirror (the master is slow).
             img=${d/dl.fedoraproject.org/download.fedoraproject.org}/$(curl -fsSL --retry 3 "$d/" | grep -oE 'Fedora-Cloud-Base-Generic-[^"]*x86_64\.qcow2' | sort -V | tail -1) ;;
@@ -51,13 +58,16 @@ case $v in
   fedora-*) distro="Fedora ${v#fedora-}"; bid="fedora${v#fedora-}" ;;
   opensuse-leap-*) distro="openSUSE Leap ${v#opensuse-leap-}"; bid="opensuse-leap${v#opensuse-leap-}" ;;
   opensuse-tumbleweed) distro="openSUSE Tumbleweed"; bid="opensuse-tumbleweedrolling" ;;
+  # (Mint uses its base's offline bundle)
+  mint-*) distro="Linux Mint ${v#mint-}"; bid="${b/-/}" ;;
+  lmde-7) distro="LMDE 7"; bid="debian13" ;;
   *) distro="Debian $v"; bid="debian$v" ;;
 esac
 # Each OS's browser commands (Ubuntu's are snaps; Fedora's Chromium is chromium-browser).
 case $v in
   ubuntu-*) CHROME=/snap/bin/chromium; FX=/snap/bin/firefox ;;
   fedora-*) CHROME=chromium-browser; FX=firefox ;;
-  arch|opensuse-*) CHROME=chromium; FX=firefox ;;
+  arch|opensuse-*|mint-*|lmde-*) CHROME=chromium; FX=firefox ;;
   *) CHROME=chromium; FX=firefox-esr ;;
 esac
 W="$KIT/vm-work/$v-$sc"; LOGS="$KIT/vm-logs/$v-$sc"; mkdir -p "$W" "$LOGS" "$KIT/vm-work/images"
@@ -102,6 +112,13 @@ case $v in
   fedora-*) pkgs="chromium firefox"; snaps=":" ;;
   arch) pkgs="sudo chromium firefox"; snaps=":" ;;
   opensuse-*) pkgs="chromium MozillaFirefox"; snaps=":" ;;
+  # Mint's own os-release (base-files: lower-versioned than Ubuntu's, so given
+  # exactly), held as Mint holds it; and no snapd, as on Mint.
+  mint-*|lmde-*) pkgs="chromium firefox"
+                 snaps='v=$(apt-cache madison base-files | awk -F"|" "/linuxmint/{gsub(/ /,\"\",\$2); print \$2; exit}")
+DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --allow-downgrades "base-files=$v" >/dev/null && apt-mark hold base-files >/dev/null
+apt-get purge -y -qq snapd >/dev/null 2>&1 || true
+grep -E "^(ID|VERSION_ID)=" /etc/os-release' ;;
   *) pkgs="chromium firefox-esr"; snaps=":" ;;
 esac
 # For the desktop checks: a virtual screen, and Firefox from mozilla.org in the
@@ -172,6 +189,18 @@ fi
   echo "    ssh_authorized_keys: [$(cat "$W/key.pub")]"
   [ -n "$pkgs" ] && { echo "package_update: true"; echo "packages: [$(echo $pkgs | sed 's/ /, /g')]"; }
   echo "write_files:"
+  if [ -n "$mint" ]; then
+    # (the test trusts Mint's repository without its keyring package)
+    echo "  - path: /etc/apt/sources.list.d/official-package-repositories-mint.list"
+    echo "    content: |"
+    echo "      deb [trusted=yes] http://packages.linuxmint.com $mint main upstream import backport"
+    echo "  - path: /etc/apt/preferences.d/official-package-repositories.pref"
+    echo "    content: |"
+    printf '      %s\n' "Package: *" "Pin: origin packages.linuxmint.com" "Pin-Priority: 700"
+    echo "  - path: /etc/apt/preferences.d/nosnap.pref"
+    echo "    content: |"
+    printf '      %s\n' "Package: snapd" "Pin: release a=*" "Pin-Priority: -10"
+  fi
   echo "  - path: /root/prepare.sh"
   echo "    permissions: '0755'"
   echo "    content: |"
