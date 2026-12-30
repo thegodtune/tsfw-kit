@@ -131,8 +131,8 @@ footer .wrap { display: flex; justify-content: space-between; gap: 16px; flex-wr
     <p class="sub">Each layer covers a way the others could be got around. Settings are locked, services restart themselves, and a self-check runs after every system update and once a day.</p>
     <div class="layers">
       <div class="layer"><i class="dot"></i><div><b>Browsers</b><span>Chromium, Firefox and Zen get enforced policies: the BlockNSFW and Sieve extensions, no private or guest windows, no VPN or proxy extensions.</span></div></div>
-      <div class="layer"><i class="dot"></i><div><b>DNS</b><span>Every app uses Cloudflare's family filter (adult sites blocked, SafeSearch forced) plus about 124,000 web proxies, VPN services and cloud browsers.</span></div></div>
-      <div class="layer"><i class="dot"></i><div><b>Network</b><span>DNS can't leave the machine to other servers, encrypted DNS to unfiltered resolvers is blocked, and so are common VPN ports. Containers and VMs too.</span></div></div>
+      <div class="layer"><i class="dot"></i><div><b>DNS</b><span>Every app uses Cloudflare's family filter (adult sites blocked, SafeSearch forced), asked over encrypted DNS (TLS) so nothing on the network can change the answers, plus about 124,000 web proxies, VPN services, cloud browsers and cloud phones.</span></div></div>
+      <div class="layer"><i class="dot"></i><div><b>Network</b><span>DNS can't leave the machine to other servers, and encrypted DNS to unfiltered resolvers is blocked. OpenVPN and WireGuard are recognised by their handshake and blocked on any port, 443 included (Tailscale keeps working where it's installed). Containers and VMs too.</span></div></div>
       <div class="layer"><i class="dot"></i><div><b>Tor and other browsers</b><span>Tor, Tor Browser and browsers the policies can't manage are stopped and removed, however they got there, and Tor relays are unreachable.</span></div></div>
       <div class="layer"><i class="dot"></i><div><b>Files on disk</b><span>Every video is checked by an offline classifier on the machine itself. Explicit ones are blocked and deleted. Nothing is uploaded.</span></div></div>
       <div class="layer"><i class="dot"></i><div><b>Packages</b><span>Unfiltered browsers and Tor can't be installed with apt, dnf or pacman (the AUR included).</span></div></div>
@@ -241,7 +241,8 @@ sudo tsfw-kit/install.sh --bundle bundle</pre><button class="copy" data-copy="cm
         <ul style="margin:0;padding-left:20px;color:var(--muted)">
           <li>Only the named servers, ports and protocols.</li>
           <li>Only at the first install: a later run can't add one.</li>
-          <li>Internal names go to the company's DNS; everything else stays filtered.</li>
+          <li>Internal names go to the company's DNS (or the one its VPN pushes); everything else stays filtered.</li>
+          <li>Servers or DNS changed? IT sends a signed update (<code>--company-key</code> at install, then <code>--company-update</code>): no reinstall.</li>
           <li>The self-check reports any other exception.</li>
         </ul>
       </div>
