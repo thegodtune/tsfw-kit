@@ -12,6 +12,10 @@ uninstaller.
 It's for your own computer, or one you look after with its user's knowledge
 (for example a child's).
 
+For Windows 10 and 11, see [tsfw-kit for Windows](https://github.com/thegodtune/tsfw-kit-windows)
+(the same layers, as Windows services and policies); for iPhone, iPad and Mac,
+the [Apple guide](apple/README.md).
+
 *tsfw-kit*: "totally safe for work". It was called guard-kit until 1.2.0;
 re-running the installer on a guard-kit machine moves it over, keeping every
 setting and choice, with the old checker retired only once the new one runs.
@@ -243,7 +247,7 @@ tools/test.sh 13 offline           # install in a throwaway container
 
 ## Not covered
 
-- Other devices need their own setup: for iPhone, iPad and Mac see [apple/README.md](apple/README.md); Android and Windows aren't covered yet.
+- Other devices need their own setup: for iPhone, iPad and Mac see [apple/README.md](apple/README.md), for Windows [tsfw-kit for Windows](https://github.com/thegodtune/tsfw-kit-windows); Android isn't covered yet.
 - Anyone with root on the machine can, with effort, undo all of this. That includes restoring a system snapshot taken before the install (Timeshift, which Linux Mint sets up by default; Snapper on openSUSE): it brings the machine back as it was without the kit.
 - The AI agents' standing request is a request, not a lock: it works with agents
   that read their instruction files, not with chat assistants in a browser or an
