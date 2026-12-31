@@ -110,3 +110,19 @@ jobs:
         with:
           name: vm-logs-${{ matrix.os }}-${{ matrix.scenario }}
           path: vm-logs/
+
+  # One check for the development branch rule to require, so adding or
+  # dropping a matrix entry never leaves the rule waiting on a missing check.
+  all-tests:
+    name: all tests pass
+    needs: vm
+    if: always()
+    runs-on: ubuntu-latest
+    permissions: {}
+    steps:
+      - name: Every VM tests job passed
+        env:
+          RESULT: ${{ needs.vm.result }}
+        run: |
+          echo "VM tests: $RESULT"
+          [ "$RESULT" = success ]
