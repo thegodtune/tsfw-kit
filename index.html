@@ -77,6 +77,8 @@ code { background: var(--code-bg); padding: 1px 6px; border-radius: 6px; }
 .layer b { display: block; }
 .layer span { color: var(--muted); font-size: .95rem; }
 .two { display: grid; grid-template-columns: 1.1fr 1fr; gap: 28px; align-items: start; }
+.two > * { min-width: 0; }
+.codebox pre.wrapline { white-space: pre-wrap; overflow-wrap: anywhere; }
 @media (max-width: 760px) { .two { grid-template-columns: 1fr; } nav.links { display: none; } .hero { padding-top: 40px; } }
 details { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 12px 18px; margin: 10px 0; }
 details summary { cursor: pointer; font-weight: 600; }
@@ -288,7 +290,7 @@ sudo tsfw-kit/install.sh --bundle bundle</pre><button class="copy" data-copy="cm
       <div class="card" style="margin-top:6px">
         <h3>Install</h3>
         <p>In PowerShell as administrator:</p>
-        <div class="codebox"><pre id="cmd-windows">irm https://github.com/thegodtune/tsfw-kit-windows/releases/latest/download/get.ps1 | iex</pre><button class="copy" data-copy="cmd-windows">Copy</button></div>
+        <div class="codebox"><pre id="cmd-windows" class="wrapline">irm https://github.com/<wbr>thegodtune/<wbr>tsfw-kit-windows/<wbr>releases/<wbr>latest/<wbr>download/<wbr>get.ps1 | iex</pre><button class="copy" data-copy="cmd-windows">Copy</button></div>
       </div>
     </div>
   </div>
